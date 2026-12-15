@@ -1,6 +1,7 @@
 package escanea_test
 
 import (
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"testing"
@@ -182,6 +183,111 @@ func TestForgetPayerOnlyClearsMatchingInstallAndIgnoresEmptyReference(t *testing
 	}
 }
 
+func TestForgottenPayerBeforeLatePaymentDoesNotRestoreItOrCrossInstall(t *testing.T) {
+	m := newModule(t)
+	install := uuid.New()
+	otherInstall := uuid.New()
+	payerRef := uuid.NewString()
+	handler := paymentEvents(t, m)
+
+	sendEvent(t, handler, "forget-before-late-payment", sale.PayerForgotten, sale.Payment{
+		InstallID: install, PayerRef: payerRef,
+	})
+	latePaymentID := uuid.New()
+	sendEvent(t, handler, "late-payment-after-forget", sale.PaymentPaid, sale.Payment{
+		InstallID: install, PaymentID: latePaymentID, AmountCents: 100, PayerRef: payerRef,
+	})
+	otherPaymentID := uuid.New()
+	sendEvent(t, handler, "same-reference-other-install", sale.PaymentPaid, sale.Payment{
+		InstallID: otherInstall, PaymentID: otherPaymentID, AmountCents: 100, PayerRef: payerRef,
+	})
+
+	var lateReferenceRestored, otherInstallReferenceStored bool
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT payer_ref <> '' FROM payments WHERE payment_id = $1`, latePaymentID).Scan(&lateReferenceRestored); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT payer_ref = $2 FROM payments WHERE payment_id = $1`, otherPaymentID, payerRef).Scan(&otherInstallReferenceStored); err != nil {
+		t.Fatal(err)
+	}
+	if lateReferenceRestored || !otherInstallReferenceStored {
+		t.Errorf("retención o separación incorrecta: pago olvidado=%t otra instalación=%t",
+			lateReferenceRestored, otherInstallReferenceStored)
+	}
+
+	m.core.SignIn(&sale.Merchant{InstallID: install})
+	w := m.request(http.MethodGet, "/panel/stats", "", "merchant-pass")
+	if w.Code != http.StatusOK {
+		t.Fatalf("resumen: %d %s", w.Code, w.Body)
+	}
+	var stats panelStats
+	if err := json.Unmarshal(w.Body.Bytes(), &stats); err != nil {
+		t.Fatal(err)
+	}
+	if stats.Payers.Identified != 0 {
+		t.Errorf("pagos identificados tras el olvido=%d", stats.Payers.Identified)
+	}
+}
+
+func TestExpiredForgottenPayerReferenceCanBeSavedAgain(t *testing.T) {
+	m := newModule(t)
+	install := uuid.New()
+	payerRef := uuid.NewString()
+	handler := paymentEvents(t, m)
+
+	sendEvent(t, handler, "forget-expired-reference", sale.PayerForgotten, sale.Payment{
+		InstallID: install, PayerRef: payerRef,
+	})
+	if _, err := m.db.Exec(t.Context(), `
+		UPDATE forgotten_payers SET forgotten_at = now() - interval '25 hours'
+		WHERE install_id = $1 AND payer_ref = $2`, install, payerRef); err != nil {
+		t.Fatal(err)
+	}
+
+	paymentID := uuid.New()
+	sendEvent(t, handler, "payment-after-forget-expired", sale.PaymentPaid, sale.Payment{
+		InstallID: install, PaymentID: paymentID, AmountCents: 100, PayerRef: payerRef,
+	})
+	var referenceStored bool
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT payer_ref = $2 FROM payments WHERE payment_id = $1`, paymentID, payerRef).Scan(&referenceStored); err != nil {
+		t.Fatal(err)
+	}
+	if !referenceStored {
+		t.Error("no se guardó la referencia después de vencer la retención")
+	}
+}
+
+func TestRepeatedForgottenPayerRefreshesRetention(t *testing.T) {
+	m := newModule(t)
+	install := uuid.New()
+	payerRef := uuid.NewString()
+	handler := paymentEvents(t, m)
+
+	sendEvent(t, handler, "first-forget-reference", sale.PayerForgotten, sale.Payment{
+		InstallID: install, PayerRef: payerRef,
+	})
+	if _, err := m.db.Exec(t.Context(), `
+		UPDATE forgotten_payers SET forgotten_at = now() - interval '25 hours'
+		WHERE install_id = $1 AND payer_ref = $2`, install, payerRef); err != nil {
+		t.Fatal(err)
+	}
+	sendEvent(t, handler, "repeat-forget-reference", sale.PayerForgotten, sale.Payment{
+		InstallID: install, PayerRef: payerRef,
+	})
+
+	var refreshed bool
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT forgotten_at > now() - interval '24 hours'
+		FROM forgotten_payers WHERE install_id = $1 AND payer_ref = $2`, install, payerRef).Scan(&refreshed); err != nil {
+		t.Fatal(err)
+	}
+	if !refreshed {
+		t.Error("el olvido repetido no renovó la retención")
+	}
+}
+
 func TestRecordPaymentClearsReferencesOlderThanNinetyDays(t *testing.T) {
 	m := newModule(t)
 	install := uuid.New()
@@ -216,6 +322,7 @@ func TestPurgeExpiredPayerRefsAcrossInstallations(t *testing.T) {
 	m := newModule(t)
 	oldPaymentID, recentPaymentID := uuid.New(), uuid.New()
 	oldInstall, recentInstall := uuid.New(), uuid.New()
+	oldForgottenRef, recentForgottenRef := uuid.NewString(), uuid.NewString()
 	for _, row := range []struct {
 		paymentID uuid.UUID
 		installID uuid.UUID
@@ -228,6 +335,21 @@ func TestPurgeExpiredPayerRefsAcrossInstallations(t *testing.T) {
 			INSERT INTO payments (payment_id, install_id, amount_cents, concept, payer_ref, paid_at)
 			VALUES ($1, $2, 1, '', $3, now() - $4::interval)`,
 			row.paymentID, row.installID, uuid.NewString(), row.paidAt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, row := range []struct {
+		installID uuid.UUID
+		payerRef  string
+		forgotten string
+	}{
+		{oldInstall, oldForgottenRef, "25 hours"},
+		{recentInstall, recentForgottenRef, "1 hour"},
+	} {
+		if _, err := m.db.Exec(t.Context(), `
+			INSERT INTO forgotten_payers (install_id, payer_ref, forgotten_at)
+			VALUES ($1, $2, now() - $3::interval)`,
+			row.installID, row.payerRef, row.forgotten); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -251,6 +373,27 @@ func TestPurgeExpiredPayerRefsAcrossInstallations(t *testing.T) {
 	}
 	if oldReferenceRemains || !recentReferenceRemains {
 		t.Errorf("la limpieza no respetó la antigüedad: antigua=%t reciente=%t", oldReferenceRemains, recentReferenceRemains)
+	}
+
+	var oldForgottenRemains, recentForgottenRemains bool
+	for _, row := range []struct {
+		installID uuid.UUID
+		payerRef  string
+		remains   *bool
+	}{
+		{oldInstall, oldForgottenRef, &oldForgottenRemains},
+		{recentInstall, recentForgottenRef, &recentForgottenRemains},
+	} {
+		if err := m.db.QueryRow(t.Context(), `
+			SELECT EXISTS (
+				SELECT 1 FROM forgotten_payers WHERE install_id = $1 AND payer_ref = $2
+			)`, row.installID, row.payerRef).Scan(row.remains); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if oldForgottenRemains || !recentForgottenRemains {
+		t.Errorf("la limpieza de olvidos no respetó la antigüedad: antigua=%t reciente=%t",
+			oldForgottenRemains, recentForgottenRemains)
 	}
 }
 

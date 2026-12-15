@@ -29,7 +29,7 @@
     "Cada carrito pagado: productos, subtotal, descuento, total, folio y QR donde se cobró, sin datos de quien pagó",
     "Foto de cada producto, si el comercio la eligió",
     "Cada pago del comercio: monto, concepto, QR y hora, para medir cuánto pasa por autocobro",
-    "Un código anónimo de quien paga, por 90 días, solo para contar clientes que regresan"
+    "Un código anónimo de quien paga, por 90 días, solo para contar clientes que regresan; si se olvida, se conserva 24 horas en una lista aparte para que un pago atrasado no lo restaure"
   ],
   "external_services": [
     {

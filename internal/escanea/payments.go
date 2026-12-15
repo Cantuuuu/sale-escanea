@@ -17,6 +17,11 @@ func PurgeExpiredPayerRefs(ctx context.Context, db *pgxpool.Pool) error {
 		WHERE payer_ref <> '' AND paid_at < now() - interval '90 days'`); err != nil {
 		return fmt.Errorf("limpiar referencias vencidas: %w", err)
 	}
+	if _, err := db.Exec(ctx, `
+		DELETE FROM forgotten_payers
+		WHERE forgotten_at < now() - interval '24 hours'`); err != nil {
+		return fmt.Errorf("limpiar referencias olvidadas vencidas: %w", err)
+	}
 	return nil
 }
 
@@ -36,7 +41,12 @@ func RecordPayment(ctx context.Context, tx pgx.Tx, paid sale.Payment) error {
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO payments (payment_id, install_id, amount_cents, concept, cart_id, point_id, point_name, payer_ref, paid_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		VALUES ($1, $2, $3, $4, $5, $6, $7,
+			CASE WHEN EXISTS (
+				SELECT 1 FROM forgotten_payers
+				WHERE install_id = $2 AND payer_ref = $8
+					AND forgotten_at > now() - interval '24 hours'
+			) THEN '' ELSE $8 END, $9)
 		ON CONFLICT (payment_id) DO NOTHING`,
 		paid.PaymentID, paid.InstallID, paid.AmountCents, paid.Concept, cartIDValue, pointID, pointName, paid.PayerRef, paid.PaidAt); err != nil {
 		return fmt.Errorf("guardar pago: %w", err)
@@ -58,6 +68,13 @@ func ForgetPayer(ctx context.Context, tx pgx.Tx, paid sale.Payment) error {
 		UPDATE payments SET payer_ref = ''
 		WHERE install_id = $1 AND payer_ref = $2`, paid.InstallID, paid.PayerRef); err != nil {
 		return fmt.Errorf("olvidar referencia de cliente: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO forgotten_payers (install_id, payer_ref)
+		VALUES ($1, $2)
+		ON CONFLICT (install_id, payer_ref)
+		DO UPDATE SET forgotten_at = now()`, paid.InstallID, paid.PayerRef); err != nil {
+		return fmt.Errorf("guardar olvido de cliente: %w", err)
 	}
 	return nil
 }
