@@ -38,6 +38,9 @@ test("el resumen cuenta autocobro y pagos ajenos al módulo", async ({ page }) =
 
   panel = await openMerchantScreen(owner, "escanea");
   await expect(
+    panel.getByText("Si no aceptaste que Escanea vea todos tus cobros, aquí solo salen los suyos."),
+  ).toBeVisible();
+  await expect(
     panel.getByText("En la cuenta de prueba cada pago cuenta como $0.01."),
   ).toBeVisible();
   await panel.getByRole("button", { name: "30 días" }).click();

@@ -21,6 +21,7 @@ type paymentTotals struct {
 
 type panelStats struct {
 	Days    int           `json:"days"`
+	Since   *time.Time    `json:"since"`
 	All     paymentTotals `json:"all"`
 	Escanea struct {
 		paymentTotals
@@ -139,6 +140,41 @@ func TestPanelStatsSummarizesPaymentsByWindowAndLatestPointName(t *testing.T) {
 	if got.Days != 30 || got.All.Count != 5 || got.All.AmountCents != 8401 ||
 		got.Payers.Identified != 3 || got.Payers.Returning != 1 || got.Payers.ReturningPercent != 33 {
 		t.Errorf("resumen de 30 días inesperado: %+v", got)
+	}
+}
+
+func TestPanelStatsReportsEarliestPaymentAcrossFullHistoryAndInstall(t *testing.T) {
+	m := newModule(t)
+	install, otherInstall := uuid.New(), uuid.New()
+	now := time.Now().UTC().Truncate(time.Second)
+	earliest := now.Add(-40 * 24 * time.Hour)
+	addPaymentRecord(t, m, install, 100, nil, nil, nil, uuid.NewString(), earliest)
+	addPaymentRecord(t, m, install, 100, nil, nil, nil, uuid.NewString(), now.Add(-time.Hour))
+	addPaymentRecord(t, m, otherInstall, 100, nil, nil, nil, uuid.NewString(), now.Add(-50*24*time.Hour))
+
+	m.core.SignIn(&sale.Merchant{InstallID: install})
+	w := m.request(http.MethodGet, "/panel/stats?days=7", "", "merchant-pass")
+	if w.Code != http.StatusOK {
+		t.Fatalf("resumen: %d %s", w.Code, w.Body)
+	}
+	var got panelStats
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Since == nil || !got.Since.Equal(earliest) {
+		t.Errorf("inicio del historial inesperado: %v", got.Since)
+	}
+
+	m.core.SignIn(&sale.Merchant{InstallID: uuid.New()})
+	w = m.request(http.MethodGet, "/panel/stats", "", "merchant-pass")
+	if w.Code != http.StatusOK {
+		t.Fatalf("resumen vacío: %d %s", w.Code, w.Body)
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Since != nil {
+		t.Errorf("un comercio sin pagos recibió un inicio de historial: %v", got.Since)
 	}
 }
 

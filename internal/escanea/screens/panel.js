@@ -43,6 +43,7 @@ const statsPayers = document.querySelector("#stats-payers");
 const statsProblem = document.querySelector("#stats-problem");
 const stats7Button = document.querySelector("#stats-7");
 const stats30Button = document.querySelector("#stats-30");
+const statsSince = document.querySelector("#stats-since");
 let stopCamera = () => {};
 let products = [];
 let editingProduct = false;
@@ -230,6 +231,13 @@ function mexicoTime(value) {
   }).format(new Date(value));
 }
 
+function mexicoShortDate(value) {
+  return new Intl.DateTimeFormat("es-MX", {
+    dateStyle: "short",
+    timeZone: "America/Mexico_City",
+  }).format(new Date(value));
+}
+
 function renderExit(record) {
   exitProblem.hidden = true;
   exitResult.hidden = false;
@@ -272,6 +280,13 @@ async function lookupExit() {
 
 function renderStats(stats) {
   statsShare.textContent = `Autocobro: ${stats.share_percent}% de tus cobros`;
+  const since = stats.since ? new Date(stats.since) : null;
+  const periodStart = Date.now() - stats.days * 24 * 60 * 60 * 1000;
+  const showSince = since && Number.isFinite(since.getTime()) && since.getTime() > periodStart;
+  statsSince.hidden = !showSince;
+  statsSince.textContent = showSince
+    ? `Cuenta desde el ${mexicoShortDate(since)}, cuando empezaste a usar esta versión.`
+    : "";
   statsCustomer.textContent = `Cliente: ${stats.escanea.customer.count} · ${pesos(stats.escanea.customer.amount_cents)}`;
   statsTeam.textContent = `Caja: ${stats.escanea.team.count} · ${pesos(stats.escanea.team.amount_cents)}`;
   statsPoints.replaceChildren();

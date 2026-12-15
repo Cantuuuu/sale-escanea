@@ -50,6 +50,7 @@ type payerTotals struct {
 
 type panelPaymentStats struct {
 	Days         int                 `json:"days"`
+	Since        *time.Time          `json:"since"`
 	All          paymentTotal        `json:"all"`
 	Escanea      escaneaPaymentTotal `json:"escanea"`
 	SharePercent int                 `json:"share_percent"`
@@ -86,6 +87,7 @@ func (s *Service) panelStats(w http.ResponseWriter, r *http.Request, merchant sa
 	}
 
 	stats := panelPaymentStats{Days: days, Points: make([]paymentPointTotal, 0)}
+	var since pgtype.Timestamptz
 	err := s.db.QueryRow(r.Context(), `
 		WITH recent AS (
 			SELECT p.amount_cents, p.cart_id, p.payer_ref, c.screen
@@ -121,7 +123,8 @@ func (s *Service) panelStats(w http.ResponseWriter, r *http.Request, merchant sa
 			t.team_count, t.team_cents::bigint,
 			greatest(0, least(100, coalesce(round(100 * t.escanea_cents / nullif(t.all_cents, 0)), 0)::integer)),
 			p.identified, p.returning,
-			greatest(0, least(100, coalesce(round(100 * p.returning::numeric / nullif(p.identified, 0)), 0)::integer))
+			greatest(0, least(100, coalesce(round(100 * p.returning::numeric / nullif(p.identified, 0)), 0)::integer)),
+			(SELECT min(paid_at) FROM payments WHERE install_id = $1)
 		FROM totals t CROSS JOIN payers p`,
 		merchant.InstallID, days).Scan(
 		&stats.All.Count, &stats.All.AmountCents,
@@ -129,10 +132,13 @@ func (s *Service) panelStats(w http.ResponseWriter, r *http.Request, merchant sa
 		&stats.Escanea.Customer.Count, &stats.Escanea.Customer.AmountCents,
 		&stats.Escanea.Team.Count, &stats.Escanea.Team.AmountCents,
 		&stats.SharePercent, &stats.Payers.Identified, &stats.Payers.Returning,
-		&stats.Payers.ReturningPercent)
+		&stats.Payers.ReturningPercent, &since)
 	if err != nil {
 		s.fail(w, "leer resumen de pagos", err)
 		return
+	}
+	if since.Valid {
+		stats.Since = &since.Time
 	}
 
 	rows, err := s.db.Query(r.Context(), `
