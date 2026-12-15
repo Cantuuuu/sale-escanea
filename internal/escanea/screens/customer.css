@@ -1,6 +1,20 @@
 body.customer {
   padding: 16px 20px;
 }
+.camera-controls {
+  display: grid;
+  gap: 12px;
+}
+.camera-controls video {
+  width: 100%;
+  max-height: 420px;
+  border-radius: 12px;
+  background: #111;
+  object-fit: contain;
+}
+.camera-controls[hidden] {
+  display: none;
+}
 .cart {
   display: grid;
   gap: 12px;

@@ -22,6 +22,8 @@ Necesitas [Docker](https://www.docker.com), [Go 1.27](https://go.dev), [Node 24]
 > [!NOTE]
 > Si antes corriste otro módulo con `make dev` en esta computadora, corre `make stop` primero: comparten la base y goose saltaría la migración 00002.
 
+La cámara usa `@zxing/library` 0.21.3 (MIT): Chromium en Linux no ofrece `BarcodeDetector` y la CSP bloquea WebAssembly.
+
 En ese tablero pagas como cliente, aceptas el cobro como si fueras el banco, entras como comercio y ves cada evento que recibe tu módulo.
 
 ## Hazlo tuyo con Claude

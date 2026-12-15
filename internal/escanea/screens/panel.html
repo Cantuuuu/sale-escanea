@@ -6,6 +6,7 @@
     <title>Catálogo</title>
     <link rel="stylesheet" href="ui/sale.css" />
     <link rel="stylesheet" href="panel.css" />
+    <script src="vendor/zxing-0.21.3.min.js"></script>
     <script type="module" src="panel.js"></script>
   </head>
   <body class="merchant full" data-sale-origin="{{.SaleOrigin}}">
@@ -13,7 +14,14 @@
     <p id="test-amount" class="notice" role="status" hidden></p>
     <form id="product-form">
       <label for="code">Código de barras</label>
-      <input id="code" name="code" inputmode="numeric" autocomplete="off" maxlength="32" required />
+      <div class="barcode-field">
+        <input id="code" name="code" inputmode="numeric" autocomplete="off" maxlength="32" required />
+        <button id="scan-camera" type="button">Escanear</button>
+      </div>
+      <section id="camera-controls" class="camera-controls" hidden>
+        <video id="camera-view" aria-label="Vista de la cámara" playsinline muted></video>
+        <button id="close-camera" type="button">Cerrar cámara</button>
+      </section>
       <label for="name">Nombre</label>
       <input id="name" name="name" maxlength="40" required />
       <label for="price">Precio en pesos</label>

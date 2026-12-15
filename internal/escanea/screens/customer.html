@@ -15,6 +15,11 @@
         <input id="code" name="code" inputmode="numeric" autocomplete="off" maxlength="32" required />
         <button class="primary">Agregar</button>
       </form>
+      <button id="scan-camera" type="button">Escanear con la cámara</button>
+      <section id="camera-controls" class="camera-controls" hidden>
+        <video id="camera-view" aria-label="Vista de la cámara" playsinline muted></video>
+        <button id="close-camera" type="button">Cerrar cámara</button>
+      </section>
       <p id="problem" class="problem" role="alert" hidden></p>
       <ol id="cart" class="cart" aria-live="polite"></ol>
       <section class="card">
@@ -22,6 +27,7 @@
         <h2 id="total">$0.00</h2>
       </section>
       <button id="propose" class="primary" type="button" disabled>Seguir con $0.00</button>
+      <script src="vendor/zxing-0.21.3.min.js"></script>
       <script type="module" src="customer.js"></script>
     {{else}}
       <p>Esta tienda todavía no tiene productos.</p>

@@ -20,6 +20,7 @@
   ],
   "business_types": ["retail"],
   "screens": { "customer": "/", "merchant": "/panel" },
+  "camera": { "business": "leer códigos de barras", "customer": "leer códigos de barras" },
   "events": { "path": "/events" },
   "stores": [
     "Catálogo de cada comercio: códigos, nombres, precios y existencias",
