@@ -318,6 +318,28 @@ func TestSaveProductWithoutStockKeepsPaidDecrement(t *testing.T) {
 	}
 }
 
+func TestSaveProductRejectsExplicitNegativeStock(t *testing.T) {
+	m := newModule(t)
+	install := uuid.New()
+	stock := 10
+	m.addProduct(t, install, sampleCode, "Pan de molde", 4550, &stock, false)
+	m.core.SignIn(&sale.Merchant{InstallID: install})
+
+	w := m.request(http.MethodPut, "/panel/products/"+sampleCode,
+		`{"name":"Pan de molde","price_cents":5000,"stock":-1,"restricted":false}`, "merchant-pass")
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("stock negativo: %d %s", w.Code, w.Body)
+	}
+	var gotStock int
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT stock FROM products WHERE install_id=$1 AND code=$2`, install, sampleCode).Scan(&gotStock); err != nil {
+		t.Fatal(err)
+	}
+	if gotStock != 10 {
+		t.Errorf("stock guardado: %d; quería conservar 10", gotStock)
+	}
+}
+
 func TestPaymentPaidAllowsNegativeStockAndReceivesEvent(t *testing.T) {
 	m := newModule(t)
 	install := uuid.New()

@@ -110,7 +110,8 @@ form.addEventListener("submit", (event) => {
       throw new Error("Escribe un precio válido en pesos.");
     }
     const stock = stockInput.value === "" ? null : Number(stockInput.value);
-    if (stock !== null && (!Number.isInteger(stock) || stock < 0)) {
+    const stockChanged = !editingProduct || stock !== originalStock;
+    if (stockChanged && stock !== null && (!Number.isInteger(stock) || stock < 0)) {
       throw new Error("Las existencias deben ser cero o más.");
     }
     const product = {
@@ -118,7 +119,7 @@ form.addEventListener("submit", (event) => {
       price_cents: priceCents,
       restricted: restrictedInput.checked,
     };
-    if (!editingProduct || stock !== originalStock) product.stock = stock;
+    if (stockChanged) product.stock = stock;
     await call("PUT", `panel/products/${encodeURIComponent(codeInput.value.trim())}`, product);
     form.reset();
     editingProduct = false;
