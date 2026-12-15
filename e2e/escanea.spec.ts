@@ -31,8 +31,11 @@ test("el cliente arma su carrito, paga y el dueño ve la venta", async ({ page }
   await expect(async () => {
     await owner.reload();
     const ownerPanel = owner.frameLocator("iframe");
-    await expect(ownerPanel.getByText(`Folio ${folio}`)).toBeVisible();
-    await expect(ownerPanel.getByText("Total: $91.00")).toBeVisible();
+    const saleCard = ownerPanel.locator("article", {
+      has: ownerPanel.getByText(`Folio ${folio}`),
+    });
+    await expect(saleCard).toBeVisible();
+    await expect(saleCard.getByText("Total: $91.00")).toBeVisible();
     await expect(ownerPanel.getByRole("row", { name: /Pan de molde/ })).toContainText("8");
   }).toPass({ timeout: 15_000 });
 });
