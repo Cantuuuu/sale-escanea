@@ -28,10 +28,17 @@ async function saveProduct(panel: FrameLocator, product: (typeof catalog)[number
 }
 
 /** Opens the screen SALE is framing on its own page, so the screenshot shows all of it. */
+/** SALE's frame gives the customer and team screens their margin; outside it, add the same one. */
+const frameMargin = (page: Page) =>
+  page.evaluate(() => {
+    if (!document.body.classList.contains("merchant")) document.body.style.padding = "16px 20px";
+  });
+
 async function unframe(page: Page, width: number) {
   const url = await page.locator("iframe").getAttribute("src");
   await page.goto(String(url));
   await page.setViewportSize({ width, height: narrow.height });
+  await frameMargin(page);
 }
 
 /** A window as tall as the page, so sticky buttons stay where they belong instead of over other fields. */
