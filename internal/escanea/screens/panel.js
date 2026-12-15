@@ -6,6 +6,8 @@ const salesList = document.querySelector("#sales");
 const testAmount = document.querySelector("#test-amount");
 const retry = document.querySelector("#retry");
 const codeInput = document.querySelector("#code");
+const saveButton = document.querySelector("#save-product");
+const cancelEditButton = document.querySelector("#cancel-edit");
 const nameInput = document.querySelector("#name");
 const priceInput = document.querySelector("#price");
 const stockInput = document.querySelector("#stock");
@@ -19,6 +21,15 @@ function element(tag, text, className = "") {
   node.textContent = text;
   if (className) node.className = className;
   return node;
+}
+
+function resetForm() {
+  form.reset();
+  codeInput.readOnly = false;
+  saveButton.textContent = "Guardar producto";
+  cancelEditButton.hidden = true;
+  editingProduct = false;
+  originalStock = undefined;
 }
 
 function renderProducts() {
@@ -43,7 +54,10 @@ function renderProducts() {
       restrictedInput.checked = product.restricted;
       editingProduct = true;
       originalStock = product.stock;
-      codeInput.focus();
+      codeInput.readOnly = true;
+      saveButton.textContent = "Guardar cambios";
+      cancelEditButton.hidden = false;
+      nameInput.focus();
     });
     const remove = element("button", "Borrar");
     remove.type = "button";
@@ -121,13 +135,12 @@ form.addEventListener("submit", (event) => {
     };
     if (stockChanged) product.stock = stock;
     await call("PUT", `panel/products/${encodeURIComponent(codeInput.value.trim())}`, product);
-    form.reset();
-    editingProduct = false;
-    originalStock = undefined;
+    resetForm();
     await load();
   });
 });
 
+cancelEditButton.addEventListener("click", resetForm);
 retry.addEventListener("click", () => attempt(load));
 ready();
 void attempt(load);

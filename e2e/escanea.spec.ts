@@ -64,11 +64,45 @@ test("el dueño puede cambiar el precio cuando las existencias quedaron negativa
   await expect(product.locator("td").nth(3)).toHaveText("-1");
   await product.getByRole("button", { name: "Editar" }).click();
   await panel.getByLabel("Precio en pesos").fill("50.00");
-  await panel.getByRole("button", { name: "Guardar producto", exact: true }).click();
+  await panel.getByRole("button", { name: "Guardar cambios", exact: true }).click();
 
   product = panel.getByRole("row", { name: /Pan de molde/ });
   await expect(product).toContainText("$50.00");
   await expect(product.locator("td").nth(3)).toHaveText("-1");
+});
+
+test("el dueño bloquea el código al editar y puede cancelar", async ({ page }) => {
+  const owner = await page.context().newPage();
+  const panel = await openMerchantScreen(owner, "escanea");
+  await panel.getByLabel("Código de barras").fill(code);
+  await panel.getByLabel("Nombre").fill("Pan de molde");
+  await panel.getByLabel("Precio en pesos").fill("45.50");
+  await panel.getByLabel("Existencias (opcional)").fill("10");
+  await panel.getByRole("button", { name: "Guardar producto", exact: true }).click();
+
+  const product = panel.getByRole("row", { name: /Pan de molde/ });
+  await expect(product.locator("td").nth(3)).toHaveText("10");
+  await product.getByRole("button", { name: "Editar" }).click();
+  const codeInput = panel.getByLabel("Código de barras");
+  await expect(codeInput).toHaveJSProperty("readOnly", true);
+  await expect(panel.getByRole("button", { name: "Guardar cambios", exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Cancelar", exact: true })).toBeVisible();
+
+  await panel.getByLabel("Nombre").fill("Pan cancelado");
+  await panel.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(codeInput).toHaveJSProperty("readOnly", false);
+  await expect(panel.getByRole("button", { name: "Guardar producto", exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Cancelar", exact: true })).toBeHidden();
+  await expect(panel.getByLabel("Nombre")).toHaveValue("");
+
+  await product.getByRole("button", { name: "Editar" }).click();
+  await panel.getByLabel("Nombre").fill("Pan actualizado");
+  await panel.getByRole("button", { name: "Guardar cambios", exact: true }).click();
+  const updatedProduct = panel.getByRole("row", { name: /Pan actualizado/ });
+  await expect(updatedProduct).toBeVisible();
+  await expect(codeInput).toHaveJSProperty("readOnly", false);
+  await expect(panel.getByRole("button", { name: "Guardar producto", exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Cancelar", exact: true })).toBeHidden();
 });
 
 test("las pantallas de cliente y comercio caben en todos los anchos", async ({ page }) => {
