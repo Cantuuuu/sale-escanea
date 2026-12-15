@@ -1,6 +1,4 @@
-import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
-import { expect, type FrameLocator, type Locator, test } from "@playwright/test";
+import { expect, type FrameLocator, test } from "@playwright/test";
 import {
   expectFits,
   openCustomerScreen,
@@ -11,12 +9,6 @@ import {
 
 const panCode = "7501000111206";
 const beerCode = "96385074";
-const screenshotDir = process.env.CI ? "test-results" : "/home/ubuntu/escanea-lab";
-
-async function saveScreenshot(locator: Locator, name: string) {
-  await mkdir(screenshotDir, { recursive: true });
-  await locator.screenshot({ path: join(screenshotDir, name) });
-}
 
 async function saveProduct(
   panel: FrameLocator,
@@ -74,7 +66,6 @@ test("la caja aplica su descuento y cobra productos restringidos", async ({ page
   await cashier.getByRole("button", { name: "10%", exact: true }).click();
   const continueButton = cashier.getByRole("button", { name: "Seguir con $108.90" });
   await expect(continueButton).toBeEnabled();
-  await saveScreenshot(cashier.locator("body"), "team-cart-discount.png");
   await continueButton.click();
 
   const concept = page.getByText(/Escanea [A-Z2-9]{4} · 3 art\. · -10%/);
@@ -238,7 +229,6 @@ test("el cliente puede pasar su carrito a caja con un QR", async ({ page }) => {
   await customer.getByRole("button", { name: "Pasar a caja", exact: true }).click();
   await expect(qr).toBeVisible();
   await expect(qr).toHaveAttribute("data-payload", `ESC1:${panCode}*2`);
-  await saveScreenshot(customer.locator("body"), "customer-cart-qr.png");
 
   const cashierPage = await page.context().newPage();
   const cashier = await openTeamScreen(cashierPage, "escanea");
