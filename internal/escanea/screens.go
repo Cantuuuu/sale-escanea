@@ -39,10 +39,10 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /products/{code}", s.showProduct)
 	mux.HandleFunc("GET /photos/{code}", s.showPhoto)
 	mux.HandleFunc("GET /carts/{id}", s.showCart)
-	mux.HandleFunc("POST /proposals", s.proposeCustomer)
-	mux.HandleFunc("POST /team/proposals", s.proposeTeam)
-	mux.HandleFunc("POST /team/quote", s.quoteTeam)
-	mux.HandleFunc("GET /team/discounts", s.listTeamDiscounts)
+	mux.HandleFunc("POST /proposals", s.sale.AsCustomer(s.log, s.proposeCustomer))
+	mux.HandleFunc("POST /team/proposals", s.sale.AsTeam(s.log, s.proposeTeam))
+	mux.HandleFunc("POST /team/quote", s.sale.AsTeam(s.log, s.quoteTeam))
+	mux.HandleFunc("GET /team/discounts", s.sale.AsTeam(s.log, s.listTeamDiscounts))
 	mux.HandleFunc("GET /panel", s.showPanel)
 	mux.HandleFunc("GET /panel/lookup/{code}", s.sale.AsMerchant(s.log, s.lookupProduct))
 	mux.HandleFunc("GET /panel/products", s.sale.AsMerchant(s.log, s.listProducts))
@@ -206,19 +206,21 @@ func (s *Service) lookupProduct(w http.ResponseWriter, r *http.Request, _ sale.M
 	})
 }
 
-func (s *Service) proposeCustomer(w http.ResponseWriter, r *http.Request) {
-	s.propose(w, r, sale.CustomerScreen)
+func (s *Service) proposeCustomer(w http.ResponseWriter, r *http.Request, customer sale.Customer) {
+	s.propose(w, r, sale.CustomerScreen, customer.InstallID)
 }
 
-func (s *Service) proposeTeam(w http.ResponseWriter, r *http.Request) {
-	s.propose(w, r, sale.TeamScreen)
+func (s *Service) proposeTeam(w http.ResponseWriter, r *http.Request, team sale.Team) {
+	s.propose(w, r, sale.TeamScreen, team.InstallID)
 }
 
-func (s *Service) propose(w http.ResponseWriter, r *http.Request, screen sale.Screen) {
+// propose always uses the store SALE verified from the pass, never the install_id the screen sent.
+func (s *Service) propose(w http.ResponseWriter, r *http.Request, screen sale.Screen, installID uuid.UUID) {
 	var order Order
 	if !sale.ReadJSON(w, r, &order) {
 		return
 	}
+	order.InstallID = installID
 	proposalID, err := s.Propose(r.Context(), screen, sale.Pass(r), order)
 	if s.replyValidation(w, err) {
 		return
@@ -226,15 +228,14 @@ func (s *Service) propose(w http.ResponseWriter, r *http.Request, screen sale.Sc
 	sale.ReplyProposal(w, s.log, proposalID, err)
 }
 
-func (s *Service) quoteTeam(w http.ResponseWriter, r *http.Request) {
+func (s *Service) quoteTeam(w http.ResponseWriter, r *http.Request, team sale.Team) {
 	var input struct {
-		InstallID uuid.UUID `json:"install_id"`
-		Lines     []Line    `json:"lines"`
+		Lines []Line `json:"lines"`
 	}
 	if !sale.ReadJSON(w, r, &input) {
 		return
 	}
-	prepared, err := s.prepareLines(r.Context(), input.InstallID, input.Lines)
+	prepared, err := s.prepareLines(r.Context(), team.InstallID, input.Lines)
 	if s.replyValidation(w, err) {
 		return
 	}
@@ -262,13 +263,8 @@ func (s *Service) quoteTeam(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Service) listTeamDiscounts(w http.ResponseWriter, r *http.Request) {
-	installID, err := sale.InstallID(r)
-	if err != nil || installID == uuid.Nil {
-		sale.ReplyError(w, http.StatusBadRequest, "No pudimos identificar esta tienda.")
-		return
-	}
-	discounts, err := s.readTeamDiscounts(r.Context(), installID)
+func (s *Service) listTeamDiscounts(w http.ResponseWriter, r *http.Request, team sale.Team) {
+	discounts, err := s.readTeamDiscounts(r.Context(), team.InstallID)
 	if err != nil {
 		s.fail(w, "leer descuentos de caja", err)
 		return

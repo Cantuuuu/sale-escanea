@@ -17,6 +17,8 @@ import (
 func TestCustomerCannotRequestTeamDiscount(t *testing.T) {
 	m := newModule(t)
 	install := uuid.New()
+	m.core.OpenAsCustomer(&sale.Customer{InstallID: install})
+	m.core.OpenAsCustomer(&sale.Customer{InstallID: install})
 	m.addProduct(t, install, sampleCode, "Pan de molde", 4550, nil, false)
 
 	body := jsonBody(t, map[string]any{
@@ -34,9 +36,49 @@ func TestCustomerCannotRequestTeamDiscount(t *testing.T) {
 	}
 }
 
+func TestCustomerPassIsRejectedOnTeamRoutes(t *testing.T) {
+	m := newModule(t)
+	install := uuid.New()
+	m.addProduct(t, install, sampleCode, "Pan de molde", 4550, nil, false)
+	m.core.SignIn(&sale.Merchant{InstallID: install})
+	if w := m.request(http.MethodPut, "/panel/settings", `{"team_discounts":[50]}`, "merchant-pass"); w.Code != http.StatusNoContent {
+		t.Fatalf("guardar descuentos: %d %s", w.Code, w.Body)
+	}
+	// Only the customer screen can vouch for this pass: it is not a team pass.
+	m.core.OpenAsCustomer(&sale.Customer{InstallID: install})
+
+	order := jsonBody(t, map[string]any{
+		"install_id":       install,
+		"cart_id":          uuid.New(),
+		"discount_percent": 50,
+		"lines":            []escanea.Line{{Code: sampleCode, Qty: 1}},
+	})
+	for _, route := range []struct {
+		method, path, body string
+	}{
+		{http.MethodPost, "/team/proposals", order},
+		{http.MethodPost, "/team/quote", order},
+		{http.MethodGet, "/team/discounts", ""},
+	} {
+		w := m.request(route.method, route.path, route.body, "customer-pass")
+		if w.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s con pase de cliente: %d %s", route.method, route.path, w.Code, w.Body)
+		}
+	}
+	if got := len(m.core.Proposals()); got != 0 {
+		t.Fatalf("SALE recibió %d propuestas con un pase de cliente", got)
+	}
+	var carts int
+	if err := m.db.QueryRow(t.Context(), `SELECT count(*) FROM carts`).Scan(&carts); err != nil || carts != 0 {
+		t.Errorf("guardó %d carritos con un pase de cliente: %v", carts, err)
+	}
+}
+
 func TestTeamProposalDiscountsRestrictedProductsAndSavesAmounts(t *testing.T) {
 	m := newModule(t)
 	install := uuid.New()
+	m.core.SignInTeam(&sale.Team{InstallID: install})
+	m.core.SignInTeam(&sale.Team{InstallID: install})
 	m.addProduct(t, install, sampleCode, "Pan de molde", 4550, nil, false)
 	m.addProduct(t, install, "96385074", "Cerveza", 3000, nil, true)
 	m.core.SignIn(&sale.Merchant{InstallID: install})
@@ -93,6 +135,8 @@ func TestTeamProposalDiscountsRestrictedProductsAndSavesAmounts(t *testing.T) {
 func TestTeamRejectsUnavailableDiscount(t *testing.T) {
 	m := newModule(t)
 	install := uuid.New()
+	m.core.SignInTeam(&sale.Team{InstallID: install})
+	m.core.SignInTeam(&sale.Team{InstallID: install})
 	m.addProduct(t, install, sampleCode, "Pan de molde", 4550, nil, false)
 	body := jsonBody(t, map[string]any{
 		"install_id":       install,
@@ -113,6 +157,8 @@ func TestTeamRejectsUnavailableDiscount(t *testing.T) {
 func TestTeamQuoteNormalizesAndReportsUnknownAndRestricted(t *testing.T) {
 	m := newModule(t)
 	install := uuid.New()
+	m.core.SignInTeam(&sale.Team{InstallID: install})
+	m.core.SignInTeam(&sale.Team{InstallID: install})
 	m.addProduct(t, install, "0036000291452", "Galletas", 350, nil, true)
 	body := jsonBody(t, map[string]any{
 		"install_id": install,
@@ -184,8 +230,8 @@ func TestTeamSettingsValidateAndStayWithinMerchant(t *testing.T) {
 	}
 
 	for installID, want := range map[uuid.UUID][]int{install: {10, 20}, other: {}} {
-		path := fmt.Sprintf("/team/discounts?install_id=%s", installID)
-		w = m.request(http.MethodGet, path, "", "")
+		m.core.SignInTeam(&sale.Team{InstallID: installID})
+		w = m.request(http.MethodGet, "/team/discounts", "", "team-pass")
 		if w.Code != http.StatusOK {
 			t.Fatalf("descuentos públicos: %d %s", w.Code, w.Body)
 		}
@@ -225,6 +271,8 @@ func TestTeamScreenWithoutProductsDoesNotAnnounceReady(t *testing.T) {
 func TestTeamDiscountRoundingAndLongestConcept(t *testing.T) {
 	m := newModule(t)
 	install := uuid.New()
+	m.core.SignInTeam(&sale.Team{InstallID: install})
+	m.core.SignInTeam(&sale.Team{InstallID: install})
 	m.addProduct(t, install, "96385074", "Galletas", 999, nil, false)
 	m.core.SignIn(&sale.Merchant{InstallID: install})
 	if w := m.request(http.MethodPut, "/panel/settings", `{"team_discounts":[15,50]}`, "merchant-pass"); w.Code != http.StatusNoContent {
@@ -279,6 +327,8 @@ func TestTeamDiscountRoundingAndLongestConcept(t *testing.T) {
 func TestTeamDiscountKeepsTotalAtLeastOneCent(t *testing.T) {
 	m := newModule(t)
 	install := uuid.New()
+	m.core.SignInTeam(&sale.Team{InstallID: install})
+	m.core.SignInTeam(&sale.Team{InstallID: install})
 	m.addProduct(t, install, "96385074", "Galletas", 1, nil, false)
 	m.core.SignIn(&sale.Merchant{InstallID: install})
 	if w := m.request(http.MethodPut, "/panel/settings", `{"team_discounts":[50]}`, "merchant-pass"); w.Code != http.StatusNoContent {

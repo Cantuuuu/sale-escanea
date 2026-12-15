@@ -307,6 +307,7 @@ func TestPhotoFailureLeavesProductUnchanged(t *testing.T) {
 func TestCatalogAndQuoteJSONExposeVersionButNeverPhotoBytes(t *testing.T) {
 	m := newOFFRouteTestModule(t, NewOpenFoodFacts(""))
 	install := uuid.New()
+	m.core.SignInTeam(&sale.Team{InstallID: install})
 	m.signIn(install)
 	secretPhoto := []byte("private-photo-content")
 	source := "https://world.openfoodfacts.org/product/" + testOFFCode

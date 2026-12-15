@@ -381,6 +381,7 @@ func TestPanelStatsAndExitRequireMerchantPass(t *testing.T) {
 func TestPanelResponsesOmitPayerRef(t *testing.T) {
 	m := newModule(t)
 	install := uuid.New()
+	m.core.SignInTeam(&sale.Team{InstallID: install})
 	now := time.Now().UTC().Truncate(time.Second)
 	m.addProduct(t, install, sampleCode, "Pan", 100, nil, false)
 	cartID, _ := addPaidCart(t, m, install, "customer", "ABCD", now, now)

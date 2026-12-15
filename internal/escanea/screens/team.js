@@ -174,7 +174,7 @@ function photoURL(code, version) {
 }
 
 async function quote(lines) {
-  return call("POST", "team/quote", { install_id: installId, lines });
+  return call("POST", "team/quote", { lines });
 }
 
 function parseInput(value) {
@@ -282,7 +282,7 @@ async function openCamera() {
 
 async function loadDiscounts() {
   try {
-    const result = await call("GET", `team/discounts?install_id=${encodeURIComponent(installId)}`);
+    const result = await call("GET", "team/discounts");
     discounts = result.team_discounts;
     if (!discounts.includes(selectedDiscount)) selectedDiscount = 0;
   } catch (error) {

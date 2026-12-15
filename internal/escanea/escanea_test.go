@@ -98,6 +98,8 @@ func TestNormalizeCode(t *testing.T) {
 func TestProposalCalculaConPreciosDelServidorYSumaRepetidos(t *testing.T) {
 	m := newModule(t)
 	install := uuid.New()
+	m.core.OpenAsCustomer(&sale.Customer{InstallID: install})
+	m.core.OpenAsCustomer(&sale.Customer{InstallID: install})
 	clientCartID := uuid.New()
 	stock := 10
 	m.addProduct(t, install, sampleCode, "Pan de molde", 4550, &stock, false)
@@ -148,6 +150,8 @@ func TestProposalCalculaConPreciosDelServidorYSumaRepetidos(t *testing.T) {
 func TestProposalRejectsRepeatedCartIDWithoutCallingSALE(t *testing.T) {
 	m := newModule(t)
 	install := uuid.New()
+	m.core.OpenAsCustomer(&sale.Customer{InstallID: install})
+	m.core.OpenAsCustomer(&sale.Customer{InstallID: install})
 	clientCartID := uuid.New()
 	m.addProduct(t, install, sampleCode, "Pan de molde", 4550, nil, false)
 	body := jsonBody(t, map[string]any{
@@ -172,6 +176,8 @@ func TestProposalRejectsRepeatedCartIDWithoutCallingSALE(t *testing.T) {
 func TestCartStatusRouteIsScopedToInstall(t *testing.T) {
 	m := newModule(t)
 	install := uuid.New()
+	m.core.OpenAsCustomer(&sale.Customer{InstallID: install})
+	m.core.OpenAsCustomer(&sale.Customer{InstallID: install})
 	clientCartID := uuid.New()
 	m.addProduct(t, install, sampleCode, "Pan de molde", 4550, nil, false)
 	body := jsonBody(t, map[string]any{
@@ -212,6 +218,8 @@ func TestCartStatusRouteIsScopedToInstall(t *testing.T) {
 func TestProposalValidaCodigosProductosYCantidades(t *testing.T) {
 	m := newModule(t)
 	install := uuid.New()
+	m.core.OpenAsCustomer(&sale.Customer{InstallID: install})
+	m.core.OpenAsCustomer(&sale.Customer{InstallID: install})
 	m.addProduct(t, install, sampleCode, "Pan de molde", 4550, nil, false)
 	m.addProduct(t, install, "96385074", "Producto solo en caja", 100, nil, true)
 
@@ -259,6 +267,8 @@ func repeatedLines(code string, n int) []escanea.Line {
 func TestProposalRechazadaPorSALENoDejaCarrito(t *testing.T) {
 	m := newModule(t)
 	install := uuid.New()
+	m.core.OpenAsCustomer(&sale.Customer{InstallID: install})
+	m.core.OpenAsCustomer(&sale.Customer{InstallID: install})
 	m.addProduct(t, install, sampleCode, "Pan", 100, nil, false)
 	m.core.Reject("Este QR está en pausa.")
 
