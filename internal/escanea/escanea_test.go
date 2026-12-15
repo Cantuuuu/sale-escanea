@@ -76,6 +76,7 @@ func TestNormalizeCode(t *testing.T) {
 		{"EAN-8", "96385074", "96385074"},
 		{"EAN-13", sampleCode, sampleCode},
 		{"UPC-A", "036000291452", "0036000291452"},
+		{"GTIN-14 con cero inicial", "07501000111206", sampleCode},
 		{"GTIN-14", "10012345000017", "10012345000017"},
 		{"espacios", " 7501000111206 ", sampleCode},
 	} {

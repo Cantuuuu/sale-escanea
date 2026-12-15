@@ -89,6 +89,9 @@ func NormalizeCode(value string) (string, error) {
 	if !hasGS1CheckDigit(code) {
 		return "", ErrInvalidCode
 	}
+	if len(code) == 14 && code[0] == '0' {
+		code = code[1:]
+	}
 	return code, nil
 }
 
