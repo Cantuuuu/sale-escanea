@@ -3,3 +3,6 @@
 .env*
 e2e
 scratch
+capturas
+docs
+infra

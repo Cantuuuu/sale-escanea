@@ -381,6 +381,7 @@ func TestPanelStatsAndExitRequireMerchantPass(t *testing.T) {
 func TestPanelResponsesOmitPayerRef(t *testing.T) {
 	m := newModule(t)
 	install := uuid.New()
+	m.core.SignInTeam(&sale.Team{InstallID: install})
 	now := time.Now().UTC().Truncate(time.Second)
 	m.addProduct(t, install, sampleCode, "Pan", 100, nil, false)
 	cartID, _ := addPaidCart(t, m, install, "customer", "ABCD", now, now)
@@ -407,5 +408,37 @@ func TestPanelResponsesOmitPayerRef(t *testing.T) {
 		if strings.Contains(w.Body.String(), `"payer_ref"`) {
 			t.Errorf("%s %s expuso el campo payer_ref", route.method, route.path)
 		}
+	}
+}
+
+func TestPanelExitLetsOutACartClosedOutsideSALE(t *testing.T) {
+	m := newModule(t)
+	install := uuid.New()
+	now := time.Now().UTC().Truncate(time.Second)
+	cartID := uuid.New()
+	if _, err := m.db.Exec(t.Context(), `
+		INSERT INTO carts (id, install_id, folio, screen, subtotal_cents, total_cents, created_at, closed_outside_at)
+		VALUES ($1, $2, 'WXYZ', 'team', 100, 100, $3, $3)`, cartID, install, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(t.Context(), `
+		INSERT INTO cart_lines (cart_id, install_id, code, name, unit_cents, qty)
+		VALUES ($1, $2, $3, 'Pan', 100, 1)`, cartID, install, sampleCode); err != nil {
+		t.Fatal(err)
+	}
+	m.core.SignIn(&sale.Merchant{InstallID: install})
+
+	var record struct {
+		Paid            bool       `json:"paid"`
+		ClosedOutsideAt *time.Time `json:"closed_outside_at"`
+		ExitedAt        *time.Time `json:"exited_at"`
+	}
+	w := m.request(http.MethodGet, "/panel/exit/wxyz", "", "merchant-pass")
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &record) != nil || record.Paid || record.ClosedOutsideAt == nil {
+		t.Fatalf("consulta de folio cobrado fuera: %d %s", w.Code, w.Body)
+	}
+	w = m.request(http.MethodPost, "/panel/exit/wxyz", "", "merchant-pass")
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &record) != nil || record.ExitedAt == nil {
+		t.Fatalf("salida de folio cobrado fuera: %d %s", w.Code, w.Body)
 	}
 }

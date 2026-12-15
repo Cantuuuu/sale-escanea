@@ -62,6 +62,10 @@ SALE usa la ficha que aprobó, no la que publiques después. Si cambias el nombr
 
 SALE puede pausar un módulo. Mientras tanto, sus pantallas no se abren, SALE contesta 403 `module_suspended` y los eventos esperan: llegan cuando lo reanuda. El comercio lo sigue viendo, opaco, como "Pausado por SALE", y puede apagarlo.
 
+## Retirado por SALE
+
+SALE también puede retirar un módulo, y eso no se deshace. Se apaga en todos los comercios, ninguno lo vuelve a ver, sus pantallas no se abren y SALE contesta 403 `module_retired`. Los eventos que no le habían llegado se borran y no se le mandan más, tampoco `payer.forgotten`; solo puede llegar uno que ya iba en camino. Lo que guarde de quien pagó bórralo tú. Su `id` y su nombre quedan ocupados: registrarlo otra vez da `taken_id` o `taken_name`.
+
 ## Dinero
 
 - Siempre en **centavos enteros**: `4500` son $45.00.

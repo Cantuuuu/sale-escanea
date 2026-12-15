@@ -1,6 +1,7 @@
 package sale
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -66,25 +67,39 @@ func Pass(r *http.Request) string {
 
 // AsMerchant le pregunta a SALE en cada solicitud: cerrar sesión o apagar el módulo cierra también la configuración.
 func (c *Client) AsMerchant(log *slog.Logger, next func(http.ResponseWriter, *http.Request, Merchant)) http.HandlerFunc {
+	return as(log, MerchantScreen, c.CheckMerchant, "Tu sesión venció. Vuelve a abrir el módulo desde tu panel.", next)
+}
+
+// AsTeam le pregunta a SALE en cada solicitud de la pantalla team: si esa persona cierra sesión o pierde el permiso de cobrar, ya no entra.
+func (c *Client) AsTeam(log *slog.Logger, next func(http.ResponseWriter, *http.Request, Team)) http.HandlerFunc {
+	return as(log, TeamScreen, c.CheckTeam, "Tu sesión venció. Vuelve a abrir el módulo desde SALE Cobros.", next)
+}
+
+// AsCustomer le pregunta a SALE en cada solicitud de la pantalla customer. No dice quién paga: solo en qué QR está.
+func (c *Client) AsCustomer(log *slog.Logger, next func(http.ResponseWriter, *http.Request, Customer)) http.HandlerFunc {
+	return as(log, CustomerScreen, c.CheckCustomer, "Pasó mucho tiempo. Vuelve a escanear el QR.", next)
+}
+
+func as[T any](log *slog.Logger, screen Screen, check func(context.Context, string) (T, error), expired string, next func(http.ResponseWriter, *http.Request, T)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		merchant, err := c.CheckMerchant(r.Context(), Pass(r))
+		who, err := check(r.Context(), Pass(r))
 		var rejected *RejectedError
 		switch {
 		case errors.Is(err, ErrWrongScreen):
-			log.Error("AsMerchant recibió el pase de otra pantalla: úsalo solo en las rutas de la pantalla merchant", "error", err)
+			log.Error("llegó el pase de otra pantalla a una ruta de "+string(screen)+": cada pantalla revisa su pase en sus propias rutas", "error", err)
 			ReplyError(w, http.StatusInternalServerError, brokenScreen)
 		case errors.As(err, &rejected):
-			ReplyError(w, http.StatusUnauthorized, "Tu sesión venció. Vuelve a abrir el módulo desde tu panel.")
+			ReplyError(w, http.StatusUnauthorized, expired)
 		case err != nil:
-			log.Error("revisar el pase del comercio", "error", err)
+			log.Error("revisar el pase", "screen", screen, "error", err)
 			ReplyError(w, http.StatusBadGateway, "No pudimos abrir el módulo. Intenta otra vez.")
 		default:
-			next(w, r, merchant)
+			next(w, r, who)
 		}
 	}
 }
 
-// ReplyProposal contesta lo que devolvió Propose, como lo espera propose de sale.js.
+// ReplyProposal contesta lo que devolvió ProposeFrom, como lo espera propose de sale.js.
 func ReplyProposal(w http.ResponseWriter, log *slog.Logger, proposalID string, err error) {
 	var rejected *RejectedError
 	switch {
@@ -101,9 +116,14 @@ func ReplyProposal(w http.ResponseWriter, log *slog.Logger, proposalID string, e
 	}
 }
 
-// ReadJSON lee un cuerpo chico. Si no se entiende, ya contestó el error.
+// ReadJSON lee un cuerpo de hasta 16 KiB. Si no se entiende, ya contestó el error.
 func ReadJSON(w http.ResponseWriter, r *http.Request, into any) bool {
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(into); err != nil {
+	return ReadJSONUpTo(w, r, into, maxBody)
+}
+
+// ReadJSONUpTo es ReadJSON para cuerpos más grandes, como una lista que se importa: limit en bytes.
+func ReadJSONUpTo(w http.ResponseWriter, r *http.Request, into any, limit int64) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(into); err != nil {
 		ReplyError(w, http.StatusBadRequest, "No entendimos la solicitud.")
 		return false
 	}

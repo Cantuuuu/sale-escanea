@@ -2,6 +2,7 @@ package escanea
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -60,6 +61,43 @@ func RecordPayment(ctx context.Context, tx pgx.Tx, paid sale.Payment) error {
 	return nil
 }
 
+// PaymentClosedOutside is the event of a charge the business closed as "paid outside SALE".
+// It lives here until kit/sale ships its own constant.
+const PaymentClosedOutside = "payment.closed_outside"
+
+// RecordClosedOutside marks the cart as closed outside SALE. It is never a payment, so it does not
+// count in the totals, but the products did leave the store, so it takes stock. An already paid or
+// closed cart is left alone.
+func RecordClosedOutside(ctx context.Context, tx pgx.Tx, closed sale.Payment) error {
+	cartID, err := uuid.Parse(closed.Metadata["cart_id"])
+	if err != nil || cartID == uuid.Nil {
+		return nil
+	}
+	tag, err := tx.Exec(ctx, `
+		UPDATE carts SET closed_outside_at = $3
+		WHERE id = $1 AND install_id = $2 AND paid_at IS NULL AND closed_outside_at IS NULL`,
+		cartID, closed.InstallID, closed.PaidAt)
+	if err != nil {
+		return fmt.Errorf("mark cart closed outside SALE: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil
+	}
+	return takeStock(ctx, tx, cartID, closed.InstallID)
+}
+
+func takeStock(ctx context.Context, tx pgx.Tx, cartID, installID uuid.UUID) error {
+	if _, err := tx.Exec(ctx, `
+		UPDATE products p SET stock = p.stock - l.qty
+		FROM cart_lines l
+		WHERE l.cart_id = $1 AND l.install_id = $2
+			AND p.install_id = $2 AND p.code = l.code AND p.stock IS NOT NULL`,
+		cartID, installID); err != nil {
+		return fmt.Errorf("descontar existencias: %w", err)
+	}
+	return nil
+}
+
 func ForgetPayer(ctx context.Context, tx pgx.Tx, paid sale.Payment) error {
 	if paid.PayerRef == "" {
 		return nil
@@ -99,22 +137,23 @@ func markCartPaid(ctx context.Context, tx pgx.Tx, paid sale.Payment) (uuid.UUID,
 	if paid.Point != nil {
 		pointID, pointName = paid.Point.ID, paid.Point.Name
 	}
-	tag, err := tx.Exec(ctx, `
+	var stockTaken bool
+	err = tx.QueryRow(ctx, `
 		UPDATE carts
 		SET payment_id = $3, paid_at = $4, point_id = $5, point_name = $6
-		WHERE id = $1 AND install_id = $2 AND payment_id IS NULL AND paid_at IS NULL`,
-		cartID, paid.InstallID, paid.PaymentID, paid.PaidAt, pointID, pointName)
+		WHERE id = $1 AND install_id = $2 AND payment_id IS NULL AND paid_at IS NULL
+		RETURNING closed_outside_at IS NOT NULL`,
+		cartID, paid.InstallID, paid.PaymentID, paid.PaidAt, pointID, pointName).Scan(&stockTaken)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return matchedCartID, nil
+	}
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("marcar carrito pagado: %w", err)
 	}
-	if tag.RowsAffected() > 0 {
-		if _, err := tx.Exec(ctx, `
-			UPDATE products p SET stock = p.stock - l.qty
-			FROM cart_lines l
-			WHERE l.cart_id = $1 AND l.install_id = $2
-				AND p.install_id = $2 AND p.code = l.code AND p.stock IS NOT NULL`,
-			cartID, paid.InstallID); err != nil {
-			return uuid.Nil, fmt.Errorf("descontar existencias: %w", err)
+	// A cart closed outside SALE already took its stock.
+	if !stockTaken {
+		if err := takeStock(ctx, tx, cartID, paid.InstallID); err != nil {
+			return uuid.Nil, err
 		}
 	}
 	return matchedCartID, nil

@@ -69,8 +69,9 @@ func run(log *slog.Logger, args []string) error {
 	openFoodFacts := escanea.NewOpenFoodFacts(os.Getenv("OPENFOODFACTS_URL"))
 	store := escanea.New(db, client, origins, openFoodFacts, log)
 	events, err := sale.Receiver(db, log, manifest.ID, secret, sale.Handlers{
-		sale.PaymentPaid:    escanea.RecordPayment,
-		sale.PayerForgotten: escanea.ForgetPayer,
+		sale.PaymentPaid:             escanea.RecordPayment,
+		escanea.PaymentClosedOutside: escanea.RecordClosedOutside,
+		sale.PayerForgotten:          escanea.ForgetPayer,
 	})
 	if err != nil {
 		return err

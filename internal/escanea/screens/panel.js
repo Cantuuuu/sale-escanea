@@ -246,7 +246,8 @@ function renderExit(record) {
   exitResult.hidden = false;
   exitStatus.classList.remove("problem");
   exitLines.replaceChildren();
-  if (!record.paid) {
+  const closedOutside = !record.paid && record.closed_outside_at;
+  if (!record.paid && !closedOutside) {
     exitStatus.textContent = "Sin pago confirmado. No lo dejes salir todavía.";
     exitStatus.classList.add("problem");
     exitLines.hidden = true;
@@ -263,7 +264,9 @@ function renderExit(record) {
     return;
   }
   const screen = record.screen === "team" ? "Caja" : "Cliente";
-  exitStatus.textContent = `Pagado · ${pesos(record.total_cents)} · ${screen} · ${mexicoTime(record.paid_at)}`;
+  exitStatus.textContent = closedOutside
+    ? `Cobrado fuera de SALE · ${pesos(record.total_cents)} · ${screen} · ${mexicoTime(record.closed_outside_at)}`
+    : `Pagado · ${pesos(record.total_cents)} · ${screen} · ${mexicoTime(record.paid_at)}`;
   markExitButton.hidden = false;
 }
 
