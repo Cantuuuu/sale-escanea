@@ -215,7 +215,11 @@ func (s *Service) prepareOrder(ctx context.Context, screen sale.Screen, order Or
 		}
 	}
 	prepared.DiscountPercent = order.DiscountPercent
-	prepared.TotalCents = prepared.SubtotalCents - discountFor(prepared.SubtotalCents, order.DiscountPercent)
+	discount := discountFor(prepared.SubtotalCents, order.DiscountPercent)
+	if discount >= prepared.SubtotalCents {
+		discount = prepared.SubtotalCents - 1
+	}
+	prepared.TotalCents = prepared.SubtotalCents - discount
 	return prepared, nil
 }
 

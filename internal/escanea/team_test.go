@@ -264,6 +264,43 @@ func TestTeamDiscountRoundingAndLongestConcept(t *testing.T) {
 	}
 }
 
+func TestTeamDiscountKeepsTotalAtLeastOneCent(t *testing.T) {
+	m := newModule(t)
+	install := uuid.New()
+	m.addProduct(t, install, "96385074", "Galletas", 1, nil, false)
+	m.core.SignIn(&sale.Merchant{InstallID: install})
+	if w := m.request(http.MethodPut, "/panel/settings", `{"team_discounts":[50]}`, "merchant-pass"); w.Code != http.StatusNoContent {
+		t.Fatalf("guardar descuento: %d %s", w.Code, w.Body)
+	}
+
+	cartID := uuid.New()
+	order := map[string]any{
+		"install_id":       install,
+		"cart_id":          cartID,
+		"discount_percent": 50,
+		"lines":            []escanea.Line{{Code: "96385074", Qty: 1}},
+	}
+	w := m.request(http.MethodPost, "/team/proposals", jsonBody(t, order), "team-pass")
+	if w.Code != http.StatusCreated {
+		t.Fatalf("propuesta de un centavo: %d %s", w.Code, w.Body)
+	}
+	if got := m.core.Proposals()[0].AmountCents; got != 1 {
+		t.Fatalf("total propuesto = %d; quería 1", got)
+	}
+
+	var subtotal, total int64
+	var discountPercent int
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT subtotal_cents, total_cents, discount_percent
+		FROM carts WHERE id = $1 AND install_id = $2`, cartID, install).
+		Scan(&subtotal, &total, &discountPercent); err != nil {
+		t.Fatal(err)
+	}
+	if subtotal != 1 || total != 1 || subtotal-total != 0 || discountPercent != 50 {
+		t.Errorf("carrito: subtotal=%d total=%d descuento=%d%%", subtotal, total, discountPercent)
+	}
+}
+
 func testEAN8(value int) string {
 	body := fmt.Sprintf("%07d", value)
 	sum, weight := 0, 3

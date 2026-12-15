@@ -135,7 +135,10 @@ function renderCart() {
     list.append(item);
   }
 
-  const discount = Math.floor((subtotal * selectedDiscount + 50) / 100);
+  const discount = Math.min(
+    Math.floor((subtotal * selectedDiscount + 50) / 100),
+    Math.max(0, subtotal - 1),
+  );
   const total = subtotal - discount;
   subtotalOutput.textContent = pesos(subtotal);
   discountOutput.hidden = selectedDiscount === 0;
