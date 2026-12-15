@@ -104,6 +104,27 @@ func TestOpenFoodFactsLookupAddsQuantityAndCutsAtSpace(t *testing.T) {
 	}
 }
 
+func TestOpenFoodFactsLookupDoesNotUseQuantityAsName(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status": 1,
+			"product": map[string]string{
+				"quantity": "620g",
+			},
+		})
+	}))
+	defer server.Close()
+
+	off := &OpenFoodFacts{BaseURL: server.URL, HTTP: server.Client(), UserAgent: testUserAgent}
+	got, err := off.Lookup(context.Background(), "quantity-only")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "" || got.Quantity != "620g" {
+		t.Fatalf("sugerencia inesperada: %+v", got)
+	}
+}
+
 func TestTrimProductNameCutsAtSpaceAfterRuneTwenty(t *testing.T) {
 	name := strings.Repeat("a", 20) + " " + strings.Repeat("b", 30)
 	if got, want := trimProductName(name), strings.Repeat("a", 20); got != want {

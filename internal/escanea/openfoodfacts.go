@@ -120,7 +120,7 @@ func (o *OpenFoodFacts) Lookup(ctx context.Context, code string) (Suggestion, er
 		name = strings.TrimSpace(response.Product.ProductName)
 	}
 	quantity := strings.TrimSpace(response.Product.Quantity)
-	if quantity != "" && utf8.RuneCountInString(name+" "+quantity) <= 40 {
+	if name != "" && quantity != "" && utf8.RuneCountInString(name+" "+quantity) <= 40 {
 		name += " " + quantity
 	}
 	name = trimProductName(name)
