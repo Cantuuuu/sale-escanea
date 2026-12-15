@@ -39,7 +39,7 @@ Arma su catálogo escaneando: el módulo sugiere nombre y foto con [Open Food Fa
 
 - Catálogo de cada comercio: códigos, nombres, precios, existencias y foto, si el dueño la eligió.
 - Los descuentos de caja.
-- Cada carrito: productos, subtotal, descuento, total, folio y QR donde se cobró.
+- Cada carrito: productos, subtotal, descuento, total, folio y QR donde se cobró. Si lo cobraste fuera de SALE, la hora en que lo cerraste: descuenta existencias y puede salir por folio, pero no cuenta como pago ni aparece en tus ventas.
 - Cada pago del comercio: monto, concepto, QR y hora.
 - De quien paga, solo un código anónimo (`payer_ref`) por 90 días, para contar clientes que regresan. Se borra con `payer.forgotten`.
 

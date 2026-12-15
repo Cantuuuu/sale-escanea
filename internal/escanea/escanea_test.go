@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -548,5 +549,36 @@ func TestMerchantRoutesNecesitanPaseYSoloVenSuInstalacion(t *testing.T) {
 	}
 	if ownName != "Pan actualizado" || otherName != "Galletas" {
 		t.Errorf("se alteró otra instalación: propio=%q ajeno=%q", ownName, otherName)
+	}
+}
+
+func TestCartStatusCountsAsPaidWhenClosedOutsideSALE(t *testing.T) {
+	m := newModule(t)
+	install := uuid.New()
+	m.core.OpenAsCustomer(&sale.Customer{InstallID: install})
+	clientCartID := uuid.New()
+	m.addProduct(t, install, sampleCode, "Pan de molde", 4550, nil, false)
+	body := jsonBody(t, map[string]any{
+		"cart_id": clientCartID,
+		"lines":   []escanea.Line{{Code: sampleCode, Qty: 1}},
+	})
+	if w := m.request(http.MethodPost, "/proposals", body, "pass"); w.Code != http.StatusCreated {
+		t.Fatalf("propuesta: %d %s", w.Code, w.Body)
+	}
+	receiver, err := sale.Receiver(m.db, slog.New(slog.DiscardHandler), "escanea", saletest.Secret, sale.Handlers{
+		escanea.PaymentClosedOutside: escanea.RecordClosedOutside,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := sale.Payment{InstallID: install, PaymentID: uuid.New(), PaidAt: time.Now().UTC(), Metadata: map[string]string{"cart_id": clientCartID.String()}}
+	if status := saletest.SendEvent(t, receiver, "evt_cart_closed", escanea.PaymentClosedOutside, closed); status != http.StatusNoContent {
+		t.Fatalf("cerrado fuera: %d", status)
+	}
+
+	w := m.request(http.MethodGet, fmt.Sprintf("/carts/%s?install_id=%s", clientCartID, install), "", "")
+	var response map[string]bool
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &response) != nil || !response["paid"] {
+		t.Fatalf("un carrito cobrado fuera de SALE debe darse por cerrado para limpiar la pantalla: %d %s", w.Code, w.Body)
 	}
 }

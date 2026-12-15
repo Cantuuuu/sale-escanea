@@ -132,4 +132,4 @@ url=$(g run services describe "$name" --region "$region" --format 'value(status.
 echo
 echo "$name está en $url"
 curl -fsS "$url/ready" >/dev/null && echo "Contesta bien."
-echo "Si es la primera vez: make registro SALE=$SALE_CORE_URL DIRECCION=$url, y luego make secreto."
+echo "Si es la primera vez: make registro DIRECCION=$url, y luego make secreto."

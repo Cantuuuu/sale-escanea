@@ -64,14 +64,17 @@ type exitLine struct {
 }
 
 type exitRecord struct {
-	ID         uuid.UUID  `json:"-"`
-	Folio      string     `json:"folio"`
-	Paid       bool       `json:"paid"`
-	PaidAt     *time.Time `json:"paid_at"`
-	TotalCents int64      `json:"total_cents"`
-	Screen     string     `json:"screen"`
-	Lines      []exitLine `json:"lines"`
-	ExitedAt   *time.Time `json:"exited_at"`
+	ID     uuid.UUID  `json:"-"`
+	Folio  string     `json:"folio"`
+	Paid   bool       `json:"paid"`
+	PaidAt *time.Time `json:"paid_at"`
+	// ClosedOutsideAt is set when the business closed the cart as paid outside SALE: not a payment,
+	// but the business says it collected, so the customer may leave.
+	ClosedOutsideAt *time.Time `json:"closed_outside_at"`
+	TotalCents      int64      `json:"total_cents"`
+	Screen          string     `json:"screen"`
+	Lines           []exitLine `json:"lines"`
+	ExitedAt        *time.Time `json:"exited_at"`
 }
 
 func (s *Service) panelStats(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {
@@ -240,7 +243,7 @@ func (s *Service) markPanelExit(w http.ResponseWriter, r *http.Request, merchant
 		if err != nil {
 			return err
 		}
-		if !record.Paid {
+		if !record.Paid && record.ClosedOutsideAt == nil {
 			status = http.StatusConflict
 			message = "Este folio no tiene pago confirmado."
 			return nil
@@ -253,7 +256,8 @@ func (s *Service) markPanelExit(w http.ResponseWriter, r *http.Request, merchant
 		var exitedAt time.Time
 		err = tx.QueryRow(r.Context(), `
 			UPDATE carts SET exited_at = now()
-			WHERE id = $1 AND install_id = $2 AND paid_at IS NOT NULL AND exited_at IS NULL
+			WHERE id = $1 AND install_id = $2 AND exited_at IS NULL
+				AND (paid_at IS NOT NULL OR closed_outside_at IS NOT NULL)
 			RETURNING exited_at`, record.ID, merchant.InstallID).Scan(&exitedAt)
 		if err != nil {
 			return fmt.Errorf("marcar salida: %w", err)
@@ -278,7 +282,7 @@ func (s *Service) markPanelExit(w http.ResponseWriter, r *http.Request, merchant
 
 func loadExitRecord(ctx context.Context, db panelQueryer, installID uuid.UUID, folio string, lock bool) (exitRecord, error) {
 	query := `
-		SELECT id, folio, screen, total_cents, paid_at, exited_at
+		SELECT id, folio, screen, total_cents, paid_at, closed_outside_at, exited_at
 		FROM carts
 		WHERE install_id = $1 AND folio = $2
 			AND created_at >= now() - interval '24 hours' AND created_at <= now()
@@ -287,9 +291,9 @@ func loadExitRecord(ctx context.Context, db panelQueryer, installID uuid.UUID, f
 		query += " FOR UPDATE"
 	}
 	var record exitRecord
-	var paidAt, exitedAt pgtype.Timestamptz
+	var paidAt, closedOutsideAt, exitedAt pgtype.Timestamptz
 	err := db.QueryRow(ctx, query, installID, folio).Scan(
-		&record.ID, &record.Folio, &record.Screen, &record.TotalCents, &paidAt, &exitedAt)
+		&record.ID, &record.Folio, &record.Screen, &record.TotalCents, &paidAt, &closedOutsideAt, &exitedAt)
 	if err != nil {
 		return exitRecord{}, err
 	}
@@ -297,6 +301,10 @@ func loadExitRecord(ctx context.Context, db panelQueryer, installID uuid.UUID, f
 		record.Paid = true
 		value := paidAt.Time
 		record.PaidAt = &value
+	}
+	if closedOutsideAt.Valid {
+		value := closedOutsideAt.Time
+		record.ClosedOutsideAt = &value
 	}
 	if exitedAt.Valid {
 		value := exitedAt.Time

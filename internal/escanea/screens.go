@@ -165,7 +165,8 @@ func (s *Service) showCart(w http.ResponseWriter, r *http.Request) {
 	}
 	var paid bool
 	err = s.db.QueryRow(r.Context(), `
-		SELECT paid_at IS NOT NULL FROM carts WHERE id = $1 AND install_id = $2`, cartID, installID).Scan(&paid)
+		SELECT paid_at IS NOT NULL OR closed_outside_at IS NOT NULL
+		FROM carts WHERE id = $1 AND install_id = $2`, cartID, installID).Scan(&paid)
 	if errors.Is(err, pgx.ErrNoRows) {
 		sale.ReplyError(w, http.StatusNotFound, "No encontramos este carrito.")
 		return
