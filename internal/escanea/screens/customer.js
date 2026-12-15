@@ -66,7 +66,6 @@ async function clearPaidCart() {
   cart = [];
   removeSessionItem(cartKey);
   removeSessionItem(lastCartKey);
-  renderCart();
 }
 
 function renderCart() {
@@ -171,6 +170,6 @@ proposeButton.addEventListener("click", () =>
   }),
 );
 
+await clearPaidCart();
 renderCart();
 ready();
-void clearPaidCart();
