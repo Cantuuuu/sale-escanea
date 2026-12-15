@@ -118,8 +118,12 @@ export async function payManualQr(page: Page, amount: string, concept: string) {
   await page.getByLabel("Concepto (opcional)").fill(concept);
   await page.getByRole("button", { name: /Seguir/ }).click();
   await page.getByRole("button", { name: "Enseñar QR de CoDi" }).click();
+  await expect(page.locator('svg[aria-label="QR de CoDi del cobro"]')).toBeVisible();
   const payment = await page.request.post(`${BOARD}/pagar-qr`);
   expect(payment.ok()).toBe(true);
+  await expect(page.getByRole("heading", { name: "Ya te pagaron" })).toBeVisible({
+    timeout: 15_000,
+  });
 }
 
 /** Abre sin marco la pantalla que está enseñando SALE y comprueba que nada se salga por un lado, del celular a la computadora. */
