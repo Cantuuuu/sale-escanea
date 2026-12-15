@@ -33,11 +33,12 @@ type Service struct {
 	db      *pgxpool.Pool
 	sale    *sale.Client
 	origins sale.Origins
+	off     *OpenFoodFacts
 	log     *slog.Logger
 }
 
-func New(db *pgxpool.Pool, client *sale.Client, origins sale.Origins, log *slog.Logger) *Service {
-	return &Service{db: db, sale: client, origins: origins, log: log}
+func New(db *pgxpool.Pool, client *sale.Client, origins sale.Origins, off *OpenFoodFacts, log *slog.Logger) *Service {
+	return &Service{db: db, sale: client, origins: origins, off: off, log: log}
 }
 
 type Line struct {
@@ -53,11 +54,12 @@ type Order struct {
 }
 
 type cartLine struct {
-	Code       string
-	Name       string
-	UnitCents  int64
-	Qty        int
-	Restricted bool
+	Code         string
+	Name         string
+	UnitCents    int64
+	Qty          int
+	Restricted   bool
+	PhotoVersion int64
 }
 
 type preparedOrder struct {
@@ -70,11 +72,13 @@ type preparedOrder struct {
 }
 
 type product struct {
-	Code       string `json:"code"`
-	Name       string `json:"name"`
-	PriceCents int64  `json:"price_cents"`
-	Stock      *int   `json:"stock"`
-	Restricted bool   `json:"restricted"`
+	Code         string `json:"code"`
+	Name         string `json:"name"`
+	PriceCents   int64  `json:"price_cents"`
+	Stock        *int   `json:"stock"`
+	Restricted   bool   `json:"restricted"`
+	PhotoVersion int64  `json:"photo_version"`
+	PhotoSource  string `json:"photo_source,omitempty"`
 }
 
 func NormalizeCode(value string) (string, error) {
@@ -275,7 +279,7 @@ func (s *Service) prepareLines(ctx context.Context, installID uuid.UUID, rawLine
 		prepared.SubtotalCents += lineTotal
 		prepared.ItemCount += qty
 		prepared.Lines = append(prepared.Lines, cartLine{
-			Code: code, Name: p.Name, UnitCents: p.PriceCents, Qty: qty, Restricted: p.Restricted,
+			Code: code, Name: p.Name, UnitCents: p.PriceCents, Qty: qty, Restricted: p.Restricted, PhotoVersion: p.PhotoVersion,
 		})
 	}
 	return prepared, nil
@@ -327,7 +331,8 @@ func proposalConcept(folio string, itemCount, discountPercent int) string {
 
 func (s *Service) findProducts(ctx context.Context, installID uuid.UUID, codes []string) (map[string]product, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT code, name, price_cents, stock, restricted
+		SELECT code, name, price_cents, stock, restricted,
+			CASE WHEN photo IS NULL THEN 0 ELSE COALESCE(FLOOR(EXTRACT(EPOCH FROM photo_updated_at))::bigint, 0) END
 		FROM products WHERE install_id = $1 AND code = ANY($2)`, installID, codes)
 	if err != nil {
 		return nil, fmt.Errorf("buscar productos: %w", err)
@@ -338,7 +343,7 @@ func (s *Service) findProducts(ctx context.Context, installID uuid.UUID, codes [
 	for rows.Next() {
 		var p product
 		var stock pgtype.Int4
-		if err := rows.Scan(&p.Code, &p.Name, &p.PriceCents, &stock, &p.Restricted); err != nil {
+		if err := rows.Scan(&p.Code, &p.Name, &p.PriceCents, &stock, &p.Restricted, &p.PhotoVersion); err != nil {
 			return nil, fmt.Errorf("leer productos: %w", err)
 		}
 		if stock.Valid {

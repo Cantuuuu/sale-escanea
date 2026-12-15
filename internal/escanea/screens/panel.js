@@ -12,6 +12,13 @@ const codeInput = document.querySelector("#code");
 const saveButton = document.querySelector("#save-product");
 const cancelEditButton = document.querySelector("#cancel-edit");
 const nameInput = document.querySelector("#name");
+const lookupNote = document.querySelector("#lookup-note");
+const usePhotoOption = document.querySelector("#use-photo-option");
+const usePhotoInput = document.querySelector("#use-photo");
+const usePhotoCredit = document.querySelector("#use-photo-credit");
+const removePhotoOption = document.querySelector("#remove-photo-option");
+const removePhotoInput = document.querySelector("#remove-photo");
+const photoSourceNote = document.querySelector("#photo-source");
 const cameraButton = document.querySelector("#scan-camera");
 const cameraControls = document.querySelector("#camera-controls");
 const video = document.querySelector("#camera-view");
@@ -23,6 +30,11 @@ let stopCamera = () => {};
 let products = [];
 let editingProduct = false;
 let originalStock;
+let installId = "";
+let photoAvailable = false;
+let lastLookupCode = "";
+let lookupInFlight = "";
+let lookupRequest = 0;
 
 function element(tag, text, className = "") {
   const node = document.createElement(tag);
@@ -39,6 +51,16 @@ function resetForm() {
   cancelEditButton.hidden = true;
   editingProduct = false;
   originalStock = undefined;
+  photoAvailable = false;
+  lastLookupCode = "";
+  lookupInFlight = "";
+  lookupRequest += 1;
+  lookupNote.hidden = true;
+  lookupNote.textContent = "";
+  usePhotoOption.hidden = true;
+  usePhotoCredit.hidden = true;
+  removePhotoOption.hidden = true;
+  photoSourceNote.hidden = true;
   cameraButton.hidden = false;
 }
 
@@ -65,6 +87,7 @@ async function openCamera() {
       codeInput.value = code;
       closeCamera();
       nameInput.focus();
+      void suggestProduct();
     },
     onProblem: showProblem,
   });
@@ -78,7 +101,30 @@ function renderProducts() {
   for (const product of products) {
     const row = document.createElement("tr");
     row.append(element("td", product.code));
-    row.append(element("td", product.name));
+    const nameCell = document.createElement("td");
+    const productInfo = document.createElement("div");
+    productInfo.className = "product-info";
+    if (product.photo_version > 0) {
+      const image = document.createElement("img");
+      image.className = "product-photo";
+      image.alt = "";
+      image.src = photoURL(product.code, product.photo_version);
+      productInfo.append(image);
+    }
+    const productDetails = document.createElement("div");
+    productDetails.append(element("span", product.name));
+    if (product.photo_version > 0 && product.photo_source) {
+      productDetails.append(
+        element(
+          "p",
+          `Foto de Open Food Facts, CC BY-SA 3.0 · ${product.photo_source}`,
+          "photo-source muted",
+        ),
+      );
+    }
+    productInfo.append(productDetails);
+    nameCell.append(productInfo);
+    row.append(nameCell);
     row.append(element("td", pesos(product.price_cents)));
     const stock = product.stock === null ? "Sin control" : String(product.stock);
     row.append(element("td", stock, product.stock < 0 ? "negative" : ""));
@@ -95,6 +141,17 @@ function renderProducts() {
       restrictedInput.checked = product.restricted;
       editingProduct = true;
       originalStock = product.stock;
+      photoAvailable = false;
+      usePhotoOption.hidden = true;
+      usePhotoCredit.hidden = true;
+      removePhotoOption.hidden = product.photo_version <= 0;
+      removePhotoInput.checked = false;
+      photoSourceNote.hidden = product.photo_version <= 0;
+      photoSourceNote.textContent =
+        product.photo_version > 0
+          ? `Foto de Open Food Facts, CC BY-SA 3.0 · ${product.photo_source}`
+          : "";
+      lookupNote.hidden = true;
       codeInput.readOnly = true;
       cameraButton.hidden = true;
       saveButton.textContent = "Guardar cambios";
@@ -141,11 +198,79 @@ function renderSales(sales) {
   }
 }
 
+function photoURL(code, version) {
+  return `photos/${encodeURIComponent(code)}?install_id=${encodeURIComponent(installId)}&v=${encodeURIComponent(version)}`;
+}
+
+function normalizeLookupCode(value) {
+  let code = value.replace(/\s/g, "");
+  if (!/^\d+$/.test(code) || ![8, 12, 13, 14].includes(code.length)) return "";
+  if (code.length === 12) code = `0${code}`;
+  if (code.length === 14 && code.startsWith("0")) code = code.slice(1);
+  return code;
+}
+
+function clearLookup() {
+  lookupNote.hidden = true;
+  lookupNote.textContent = "";
+  usePhotoOption.hidden = true;
+  usePhotoCredit.hidden = true;
+  photoAvailable = false;
+}
+
+async function suggestProduct() {
+  if (editingProduct) return;
+  const code = normalizeLookupCode(codeInput.value);
+  if (!code) {
+    lookupRequest += 1;
+    lastLookupCode = "";
+    lookupInFlight = "";
+    clearLookup();
+    return;
+  }
+  if (products.some((product) => product.code === code)) {
+    lookupRequest += 1;
+    lastLookupCode = code;
+    lookupInFlight = "";
+    clearLookup();
+    return;
+  }
+  if (code === lastLookupCode || code === lookupInFlight) return;
+
+  const request = ++lookupRequest;
+  lookupInFlight = code;
+  photoAvailable = false;
+  lookupNote.hidden = true;
+  lookupNote.textContent = "";
+  usePhotoOption.hidden = true;
+  usePhotoCredit.hidden = true;
+  try {
+    const suggestion = await call("GET", `panel/lookup/${encodeURIComponent(code)}`);
+    if (request !== lookupRequest || normalizeLookupCode(codeInput.value) !== code) return;
+    if (!nameInput.value.trim()) nameInput.value = suggestion.name;
+    lookupNote.textContent = `Sugerencia de Open Food Facts${suggestion.brand ? ` · ${suggestion.brand}` : ""}`;
+    lookupNote.hidden = false;
+    photoAvailable = suggestion.has_photo === true;
+    usePhotoInput.checked = photoAvailable;
+    usePhotoOption.hidden = !photoAvailable;
+    usePhotoCredit.hidden = !photoAvailable;
+    lastLookupCode = code;
+  } catch (error) {
+    if (request !== lookupRequest || normalizeLookupCode(codeInput.value) !== code) return;
+    lookupNote.textContent = error.message;
+    lookupNote.hidden = false;
+    lastLookupCode = "";
+  } finally {
+    if (lookupInFlight === code) lookupInFlight = "";
+  }
+}
+
 async function refresh() {
   const settings = await call("GET", "panel/settings");
   teamDiscountsInput.value = settings.team_discounts.join(", ");
   const catalog = await call("GET", "panel/products");
   products = catalog.products;
+  installId = catalog.install_id;
   renderProducts();
   testAmount.hidden = catalog.test_amount_cents === 0;
   if (!testAmount.hidden) {
@@ -183,12 +308,16 @@ form.addEventListener("submit", (event) => {
       restricted: restrictedInput.checked,
     };
     if (stockChanged) product.stock = stock;
+    if (removePhotoInput.checked) product.photo = "remove";
+    else if (photoAvailable && usePhotoInput.checked) product.photo = "openfoodfacts";
     await call("PUT", `panel/products/${encodeURIComponent(codeInput.value.trim())}`, product);
     resetForm();
     await load();
   });
 });
 
+codeInput.addEventListener("change", () => void suggestProduct());
+codeInput.addEventListener("blur", () => void suggestProduct());
 settingsForm.addEventListener("submit", (event) => {
   event.preventDefault();
   void attempt(async () => {

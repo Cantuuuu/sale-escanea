@@ -22,8 +22,19 @@
         <video id="camera-view" aria-label="Vista de la cámara" playsinline muted></video>
         <button id="close-camera" type="button">Cerrar cámara</button>
       </section>
+      <p id="lookup-note" class="muted" role="status" aria-live="polite" hidden></p>
       <label for="name">Nombre</label>
       <input id="name" name="name" maxlength="40" required />
+      <label id="use-photo-option" class="check" hidden>
+        <input id="use-photo" name="use-photo" type="checkbox" checked />
+        Usar la foto de Open Food Facts
+      </label>
+      <p id="use-photo-credit" class="muted photo-source" hidden>Foto de Open Food Facts, CC BY-SA 3.0</p>
+      <label id="remove-photo-option" class="check" hidden>
+        <input id="remove-photo" name="remove-photo" type="checkbox" />
+        Quitar foto
+      </label>
+      <p id="photo-source" class="muted photo-source" hidden></p>
       <label for="price">Precio en pesos</label>
       <input id="price" name="price" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" required />
       <label for="stock">Existencias (opcional)</label>

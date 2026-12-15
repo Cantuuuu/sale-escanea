@@ -58,7 +58,8 @@ func run(log *slog.Logger, args []string) error {
 	if err != nil {
 		return err
 	}
-	store := escanea.New(db, client, origins, log)
+	openFoodFacts := escanea.NewOpenFoodFacts(os.Getenv("OPENFOODFACTS_URL"))
+	store := escanea.New(db, client, origins, openFoodFacts, log)
 	events, err := sale.Receiver(db, log, manifest.ID, secret, sale.Handlers{sale.PaymentPaid: escanea.MarkPaid})
 	if err != nil {
 		return err

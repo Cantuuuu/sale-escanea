@@ -51,6 +51,9 @@ td {
   align-items: center;
   gap: 8px;
 }
+.check[hidden] {
+  display: none;
+}
 .check input {
   min-width: 20px;
   min-height: 20px;
@@ -58,6 +61,25 @@ td {
 .negative {
   color: #b42318;
   font-weight: 700;
+}
+.product-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: normal;
+}
+.product-photo {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  object-fit: contain;
+  border-radius: 6px;
+}
+.photo-source {
+  max-width: 360px;
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 .notice {
   padding: 12px 16px;

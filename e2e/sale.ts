@@ -50,7 +50,11 @@ async function signInAsOwner(page: Page) {
 export async function openMerchantScreen(page: Page, module: string) {
   await signInAsOwner(page);
   await waitForModule(page, module);
+  const productsLoaded = page.waitForResponse(
+    (response) => response.url().endsWith("/panel/products") && response.ok(),
+  );
   await page.goto(`/panel/modulos/${module}`);
+  await productsLoaded;
   return page.frameLocator("iframe");
 }
 
