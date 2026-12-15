@@ -94,6 +94,30 @@ test("la caja aplica su descuento y cobra productos restringidos", async ({ page
   await expect(updatedPanel.getByRole("row", { name: /Cerveza/ })).toContainText("4");
 });
 
+test("la caja actualiza el precio del carrito guardado al reabrir", async ({ page }) => {
+  const owner = await page.context().newPage();
+  const panel = await openMerchantScreen(owner, "escanea");
+  await saveProduct(panel, { code: panCode, name: "Pan de molde", price: "45.50", stock: "10" });
+
+  const cashier = await openTeamScreen(page, "escanea");
+  const input = cashier.getByLabel("Código de barras o QR del carrito");
+  await input.fill(panCode);
+  await input.press("Enter");
+  const item = cashier.locator(`#cart li[data-code="${panCode}"]`);
+  await expect(item).toContainText("$45.50 cada uno");
+
+  const productRow = panel.getByRole("row", { name: /Pan de molde/ });
+  await productRow.getByRole("button", { name: "Editar" }).click();
+  await panel.getByLabel("Precio en pesos").fill("50.25");
+  await panel.getByRole("button", { name: "Guardar cambios", exact: true }).click();
+  await expect(panel.getByRole("row", { name: /Pan de molde/ })).toContainText("$50.25");
+
+  const reopenedCashier = await openTeamScreen(page, "escanea");
+  await expect(reopenedCashier.locator(`#cart li[data-code="${panCode}"]`)).toContainText(
+    "$50.25 cada uno",
+  );
+});
+
 test("la caja procesa las lecturas rápidas en orden", async ({ page }) => {
   const owner = await page.context().newPage();
   const panel = await openMerchantScreen(owner, "escanea");

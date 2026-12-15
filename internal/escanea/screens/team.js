@@ -65,6 +65,7 @@ let selectedDiscount = 0;
 let stopCamera = () => {};
 let pendingReads = 0;
 let inputQueue = Promise.resolve();
+let cartReady = false;
 
 function showProblem(message) {
   problem.textContent = message;
@@ -145,7 +146,7 @@ function renderCart() {
   discountOutput.textContent = `Descuento ${selectedDiscount}%: −${pesos(discount)}`;
   totalOutput.textContent = pesos(total);
   proposeButton.textContent = `Seguir con ${pesos(total)}`;
-  proposeButton.disabled = cart.length === 0 || pendingReads > 0 || !discountsLoaded;
+  proposeButton.disabled = cart.length === 0 || pendingReads > 0 || !discountsLoaded || !cartReady;
 }
 
 async function quote(lines) {
@@ -338,6 +339,17 @@ proposeButton.addEventListener("click", () =>
 
 renderDiscounts();
 await clearPaidCart();
+if (cart.length > 0) {
+  try {
+    const result = await quote(cart.map(({ code, qty }) => ({ code, qty })));
+    cart = result.lines;
+    showUnknown(result.unknown);
+    saveCart();
+  } catch (error) {
+    showProblem(error.message);
+  }
+}
+cartReady = true;
 renderCart();
 ready();
 void loadDiscounts();
