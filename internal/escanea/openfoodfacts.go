@@ -19,7 +19,7 @@ const (
 	defaultOFFImageHost = "images.openfoodfacts.org"
 	defaultOFFUserAgent = "sale-escanea/1.0 (https://github.com/Cantuuuu/sale-escanea)"
 	offLookupTimeout    = 3 * time.Second
-	offImageTimeout     = 5 * time.Second
+	offImageTimeout     = 15 * time.Second
 	offLookupMaxBytes   = 64 * 1024
 	offImageMaxBytes    = 200 * 1024
 )

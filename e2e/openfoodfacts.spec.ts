@@ -52,7 +52,9 @@ test("el comercio puede usar una foto de Open Food Facts en cliente y caja", asy
   await panel.getByRole("button", { name: "Guardar producto" }).click();
 
   const product = panel.getByRole("row", { name: /Pan de molde blanco de harina de trigo/ });
-  await expect(product).toContainText("Foto de Open Food Facts, CC BY-SA 3.0");
+  await expect(product).toContainText("Foto de Open Food Facts, CC BY-SA 3.0", {
+    timeout: 25_000,
+  });
   await expect(product).toContainText(`https://world.openfoodfacts.org/product/${photoCode}`);
   await expect(product.locator(".photo-source a")).toHaveCount(0);
   await expect
@@ -114,10 +116,9 @@ test("el comercio puede dar de alta manualmente un código que Open Food Facts n
   const codeInput = panel.getByLabel("Código de barras");
   await codeInput.fill(photoCode);
   await codeInput.press("Tab");
-  await expect(panel.getByLabel("Nombre")).toHaveValue(
-    "Pan de molde blanco de harina de trigo",
-    { timeout: 20_000 },
-  );
+  await expect(panel.getByLabel("Nombre")).toHaveValue("Pan de molde blanco de harina de trigo", {
+    timeout: 20_000,
+  });
 
   await codeInput.fill(unknownCode);
   await codeInput.press("Tab");
