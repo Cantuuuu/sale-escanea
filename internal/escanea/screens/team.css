@@ -44,7 +44,24 @@ body.team {
   background: #fff;
 }
 .line-details {
+  flex: 1;
   min-width: 0;
+}
+.line-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.product-photo {
+  width: 48px;
+  height: 48px;
+  flex: none;
+  object-fit: contain;
+  border-radius: 6px;
+}
+.photo-credit {
+  margin-top: 8px;
 }
 .line-controls {
   display: flex;

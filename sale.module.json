@@ -25,7 +25,21 @@
   "stores": [
     "Catálogo de cada comercio: códigos, nombres, precios y existencias",
     "Descuentos disponibles en caja de cada comercio",
-    "Cada carrito pagado: productos, subtotal, descuento, total, folio y QR donde se cobró, sin datos de quien pagó"
+    "Cada carrito pagado: productos, subtotal, descuento, total, folio y QR donde se cobró, sin datos de quien pagó",
+    "Foto de cada producto, si el comercio la eligió"
   ],
-  "external_services": []
+  "external_services": [
+    {
+      "host": "world.openfoodfacts.org",
+      "purpose": "Sugerir nombre y foto de un producto a partir de su código de barras, cuando el comercio lo da de alta",
+      "sends": ["código de barras"],
+      "personal_data": false
+    },
+    {
+      "host": "images.openfoodfacts.org",
+      "purpose": "Descargar la foto del producto que el comercio eligió usar",
+      "sends": ["dirección de la foto"],
+      "personal_data": false
+    }
+  ]
 }

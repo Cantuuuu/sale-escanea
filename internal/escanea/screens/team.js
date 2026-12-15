@@ -7,6 +7,7 @@ const lastCartKey = `escanea:team-last-cart:${installId}`;
 const form = document.querySelector("#scan-form");
 const codeInput = document.querySelector("#code");
 const list = document.querySelector("#cart");
+const photoCredit = document.querySelector("#photo-credit");
 const emptyCart = document.querySelector("#empty-cart");
 const subtotalOutput = document.querySelector("#subtotal");
 const discountOutput = document.querySelector("#discount-total");
@@ -42,17 +43,25 @@ function readCart() {
   try {
     const stored = JSON.parse(getSessionItem(cartKey) ?? "[]");
     if (!Array.isArray(stored)) return [];
-    return stored.filter(
-      (line) =>
-        typeof line?.code === "string" &&
-        typeof line?.name === "string" &&
-        Number.isSafeInteger(line?.unit_cents) &&
-        line.unit_cents > 0 &&
-        Number.isInteger(line?.qty) &&
-        line.qty >= 1 &&
-        line.qty <= 99 &&
-        typeof line?.restricted === "boolean",
-    );
+    return stored
+      .filter(
+        (line) =>
+          typeof line?.code === "string" &&
+          typeof line?.name === "string" &&
+          Number.isSafeInteger(line?.unit_cents) &&
+          line.unit_cents > 0 &&
+          Number.isInteger(line?.qty) &&
+          line.qty >= 1 &&
+          line.qty <= 99 &&
+          typeof line?.restricted === "boolean",
+      )
+      .map((line) => ({
+        ...line,
+        photo_version:
+          Number.isSafeInteger(line.photo_version) && line.photo_version > 0
+            ? line.photo_version
+            : 0,
+      }));
   } catch {
     return [];
   }
@@ -110,6 +119,15 @@ function renderCart() {
     subtotal += line.unit_cents * line.qty;
     const item = document.createElement("li");
     item.dataset.code = line.code;
+    const info = document.createElement("div");
+    info.className = "line-info";
+    if (line.photo_version > 0) {
+      const image = document.createElement("img");
+      image.className = "product-photo";
+      image.src = photoURL(line.code, line.photo_version);
+      image.alt = "";
+      info.append(image);
+    }
     const details = document.createElement("div");
     details.className = "line-details";
     const name = document.createElement("strong");
@@ -132,9 +150,11 @@ function renderCart() {
     controls.append(quantity);
     controls.append(lineButton("+", "plus", `Agregar una unidad de ${line.name}`, line.qty === 99));
     controls.append(lineButton("Quitar", "remove", `Quitar ${line.name}`));
-    item.append(details, controls);
+    info.append(details);
+    item.append(info, controls);
     list.append(item);
   }
+  photoCredit.hidden = !cart.some((line) => line.photo_version > 0);
 
   const discount = Math.min(
     Math.floor((subtotal * selectedDiscount + 50) / 100),
@@ -147,6 +167,10 @@ function renderCart() {
   totalOutput.textContent = pesos(total);
   proposeButton.textContent = `Seguir con ${pesos(total)}`;
   proposeButton.disabled = cart.length === 0 || pendingReads > 0 || !discountsLoaded || !cartReady;
+}
+
+function photoURL(code, version) {
+  return `photos/${encodeURIComponent(code)}?install_id=${encodeURIComponent(installId)}&v=${encodeURIComponent(version)}`;
 }
 
 async function quote(lines) {
@@ -204,6 +228,7 @@ async function processInput(value) {
       existing.name = incoming.name;
       existing.unit_cents = incoming.unit_cents;
       existing.restricted = incoming.restricted;
+      existing.photo_version = incoming.photo_version;
     } else {
       if (cart.length >= 50) throw new Error("La cuenta admite hasta 50 productos distintos.");
       cart.push(incoming);

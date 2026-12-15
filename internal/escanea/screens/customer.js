@@ -6,6 +6,7 @@ const cartKey = `escanea:cart:${installId}`;
 const lastCartKey = `escanea:last-cart:${installId}`;
 const cameraPendingKey = "escanea:camera";
 const list = document.querySelector("#cart");
+const photoCredit = document.querySelector("#photo-credit");
 const form = document.querySelector("#add-form");
 const codeInput = document.querySelector("#code");
 const total = document.querySelector("#total");
@@ -86,7 +87,17 @@ function renderCart() {
     totalCents += line.price_cents * line.qty;
     const item = document.createElement("li");
     item.dataset.code = line.code;
+    const info = document.createElement("div");
+    info.className = "line-info";
+    if (line.photo_version > 0) {
+      const image = document.createElement("img");
+      image.className = "product-photo";
+      image.src = photoURL(line.code, line.photo_version);
+      image.alt = "";
+      info.append(image);
+    }
     const details = document.createElement("div");
+    details.className = "line-details";
     const name = document.createElement("strong");
     name.textContent = line.name;
     const price = document.createElement("p");
@@ -106,15 +117,21 @@ function renderCart() {
       quantityButton("+", "plus", `Agregar una unidad de ${line.name}`, line.qty === 99),
     );
     controls.append(quantityButton("Quitar", "remove", `Quitar ${line.name}`));
-    item.append(details, controls);
+    info.append(details);
+    item.append(info, controls);
     list.append(item);
   }
+  photoCredit.hidden = !cart.some((line) => line.photo_version > 0);
   total.textContent = pesos(totalCents);
   proposeButton.textContent = `Seguir con ${pesos(totalCents)}`;
   proposeButton.disabled = cart.length === 0;
   passButton.disabled = cart.length === 0;
   if (cart.length === 0) qrSection.hidden = true;
   if (!qrSection.hidden) renderCartQR();
+}
+
+function photoURL(code, version) {
+  return `photos/${encodeURIComponent(code)}?install_id=${encodeURIComponent(installId)}&v=${encodeURIComponent(version)}`;
 }
 
 function renderCartQR() {
@@ -156,6 +173,7 @@ async function addCode(value, { focusInput = true } = {}) {
     existing.qty += 1;
     existing.name = product.name;
     existing.price_cents = product.price_cents;
+    existing.photo_version = product.photo_version;
   } else {
     if (cart.length >= 50) throw new Error("Tu carrito admite hasta 50 productos distintos.");
     cart.push({
@@ -163,6 +181,7 @@ async function addCode(value, { focusInput = true } = {}) {
       name: product.name,
       price_cents: product.price_cents,
       qty: 1,
+      photo_version: product.photo_version,
     });
   }
   qrSection.hidden = true;

@@ -37,12 +37,14 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", s.showCustomer)
 	mux.HandleFunc("GET /team", s.showTeam)
 	mux.HandleFunc("GET /products/{code}", s.showProduct)
+	mux.HandleFunc("GET /photos/{code}", s.showPhoto)
 	mux.HandleFunc("GET /carts/{id}", s.showCart)
 	mux.HandleFunc("POST /proposals", s.proposeCustomer)
 	mux.HandleFunc("POST /team/proposals", s.proposeTeam)
 	mux.HandleFunc("POST /team/quote", s.quoteTeam)
 	mux.HandleFunc("GET /team/discounts", s.listTeamDiscounts)
 	mux.HandleFunc("GET /panel", s.showPanel)
+	mux.HandleFunc("GET /panel/lookup/{code}", s.sale.AsMerchant(s.log, s.lookupProduct))
 	mux.HandleFunc("GET /panel/products", s.sale.AsMerchant(s.log, s.listProducts))
 	mux.HandleFunc("PUT /panel/products/{code}", s.sale.AsMerchant(s.log, s.saveProduct))
 	mux.HandleFunc("DELETE /panel/products/{code}", s.sale.AsMerchant(s.log, s.deleteProduct))
@@ -109,7 +111,42 @@ func (s *Service) showProduct(w http.ResponseWriter, r *http.Request) {
 	}
 	sale.Reply(w, http.StatusOK, map[string]any{
 		"code": p.Code, "name": p.Name, "price_cents": p.PriceCents, "restricted": p.Restricted,
+		"photo_version": p.PhotoVersion,
 	})
+}
+
+func (s *Service) showPhoto(w http.ResponseWriter, r *http.Request) {
+	installID, err := sale.InstallID(r)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	code, err := NormalizeCode(r.PathValue("code"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	var photo []byte
+	var photoType string
+	err = s.db.QueryRow(r.Context(), `
+		SELECT photo, photo_type FROM products
+		WHERE install_id = $1 AND code = $2 AND photo IS NOT NULL`, installID, code).
+		Scan(&photo, &photoType)
+	if errors.Is(err, pgx.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		s.fail(w, "leer foto de producto", err)
+		return
+	}
+	w.Header().Set("Content-Type", photoType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "public, max-age=86400, immutable")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'")
+	if _, err := w.Write(photo); err != nil {
+		s.log.Error("responder foto de producto", "error", err)
+	}
 }
 
 func (s *Service) showCart(w http.ResponseWriter, r *http.Request) {
@@ -139,6 +176,31 @@ func (s *Service) showCart(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) showPanel(w http.ResponseWriter, _ *http.Request) {
 	sale.Render(w, s.log, pages, "panel.html", s.origins.Merchant, nil)
+}
+
+func (s *Service) lookupProduct(w http.ResponseWriter, r *http.Request, _ sale.Merchant) {
+	code, err := NormalizeCode(r.PathValue("code"))
+	if err != nil {
+		sale.ReplyError(w, http.StatusBadRequest, "El código de barras no es válido.")
+		return
+	}
+	if s.off == nil {
+		sale.ReplyError(w, http.StatusBadGateway, "No pudimos consultar Open Food Facts. Escribe el nombre.")
+		return
+	}
+	suggestion, err := s.off.Lookup(r.Context(), code)
+	if errors.Is(err, ErrNotFound) {
+		sale.ReplyError(w, http.StatusNotFound, "Open Food Facts no conoce este código. Escribe el nombre.")
+		return
+	}
+	if err != nil {
+		s.log.Error("consultar sugerencia de Open Food Facts", "error", err)
+		sale.ReplyError(w, http.StatusBadGateway, "No pudimos consultar Open Food Facts. Escribe el nombre.")
+		return
+	}
+	sale.Reply(w, http.StatusOK, map[string]any{
+		"name": suggestion.Name, "brand": suggestion.Brand, "has_photo": suggestion.ImageURL != "",
+	})
 }
 
 func (s *Service) proposeCustomer(w http.ResponseWriter, r *http.Request) {
@@ -178,16 +240,18 @@ func (s *Service) quoteTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type quoteLine struct {
-		Code       string `json:"code"`
-		Name       string `json:"name"`
-		UnitCents  int64  `json:"unit_cents"`
-		Qty        int    `json:"qty"`
-		Restricted bool   `json:"restricted"`
+		Code         string `json:"code"`
+		Name         string `json:"name"`
+		UnitCents    int64  `json:"unit_cents"`
+		Qty          int    `json:"qty"`
+		Restricted   bool   `json:"restricted"`
+		PhotoVersion int64  `json:"photo_version"`
 	}
 	lines := make([]quoteLine, 0, len(prepared.Lines))
 	for _, line := range prepared.Lines {
 		lines = append(lines, quoteLine{
-			Code: line.Code, Name: line.Name, UnitCents: line.UnitCents, Qty: line.Qty, Restricted: line.Restricted,
+			Code: line.Code, Name: line.Name, UnitCents: line.UnitCents, Qty: line.Qty,
+			Restricted: line.Restricted, PhotoVersion: line.PhotoVersion,
 		})
 	}
 	sale.Reply(w, http.StatusOK, map[string]any{
@@ -218,6 +282,7 @@ func (s *Service) listProducts(w http.ResponseWriter, r *http.Request, merchant 
 	sale.Reply(w, http.StatusOK, map[string]any{
 		"products":          products,
 		"test_amount_cents": merchant.TestAmountCents,
+		"install_id":        merchant.InstallID,
 	})
 }
 
@@ -227,6 +292,7 @@ func (s *Service) saveProduct(w http.ResponseWriter, r *http.Request, merchant s
 		PriceCents int64         `json:"price_cents"`
 		Stock      optionalStock `json:"stock"`
 		Restricted bool          `json:"restricted"`
+		Photo      string        `json:"photo"`
 	}
 	if !sale.ReadJSON(w, r, &input) {
 		return
@@ -249,14 +315,45 @@ func (s *Service) saveProduct(w http.ResponseWriter, r *http.Request, merchant s
 		sale.ReplyError(w, http.StatusBadRequest, "Las existencias no pueden ser negativas.")
 		return
 	}
+	if input.Photo != "" && input.Photo != "openfoodfacts" && input.Photo != "remove" {
+		sale.ReplyError(w, http.StatusBadRequest, "La foto elegida no es válida.")
+		return
+	}
+	var photo []byte
+	var photoType, photoSource any
+	var photoUpdatedAt any
+	if input.Photo == "openfoodfacts" {
+		if s.off == nil {
+			sale.ReplyError(w, http.StatusBadGateway, "No pudimos traer la foto. Guarda sin foto o intenta otra vez.")
+			return
+		}
+		suggestion, err := s.off.Lookup(r.Context(), code)
+		var fetchedType string
+		if err == nil {
+			photo, fetchedType, err = s.off.Image(r.Context(), suggestion.ImageURL)
+		}
+		if err != nil {
+			s.log.Error("traer foto de producto desde Open Food Facts", "error", err)
+			sale.ReplyError(w, http.StatusBadGateway, "No pudimos traer la foto. Guarda sin foto o intenta otra vez.")
+			return
+		}
+		photoType = fetchedType
+		photoSource = "https://world.openfoodfacts.org/product/" + code
+		photoUpdatedAt = time.Now()
+	}
 	_, err = s.db.Exec(r.Context(), `
-		INSERT INTO products (install_id, code, name, price_cents, stock, restricted)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO products (install_id, code, name, price_cents, stock, restricted, photo, photo_type, photo_source, photo_updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $8, $9, $10, $11)
 		ON CONFLICT (install_id, code) DO UPDATE
 		SET name = excluded.name, price_cents = excluded.price_cents,
 			stock = CASE WHEN $7 THEN excluded.stock ELSE products.stock END,
-			restricted = excluded.restricted, updated_at = now()`,
-		merchant.InstallID, code, input.Name, input.PriceCents, input.Stock.Value, input.Restricted, input.Stock.Set)
+			restricted = excluded.restricted, updated_at = now(),
+			photo = CASE WHEN $12 = '' THEN products.photo WHEN $12 = 'remove' THEN NULL ELSE excluded.photo END,
+			photo_type = CASE WHEN $12 = '' THEN products.photo_type WHEN $12 = 'remove' THEN NULL ELSE excluded.photo_type END,
+			photo_source = CASE WHEN $12 = '' THEN products.photo_source WHEN $12 = 'remove' THEN NULL ELSE excluded.photo_source END,
+			photo_updated_at = CASE WHEN $12 = '' THEN products.photo_updated_at WHEN $12 = 'remove' THEN NULL ELSE excluded.photo_updated_at END`,
+		merchant.InstallID, code, input.Name, input.PriceCents, input.Stock.Value, input.Restricted, input.Stock.Set,
+		photo, photoType, photoSource, photoUpdatedAt, input.Photo)
 	if err != nil {
 		s.fail(w, "guardar producto", err)
 		return
@@ -387,9 +484,10 @@ func (s *Service) readProduct(r *http.Request, installID uuid.UUID, code string)
 	var p product
 	var stock pgtype.Int4
 	err := s.db.QueryRow(r.Context(), `
-		SELECT code, name, price_cents, stock, restricted
+		SELECT code, name, price_cents, stock, restricted,
+			CASE WHEN photo IS NULL THEN 0 ELSE COALESCE(FLOOR(EXTRACT(EPOCH FROM photo_updated_at))::bigint, 0) END
 		FROM products WHERE install_id = $1 AND code = $2`, installID, code).
-		Scan(&p.Code, &p.Name, &p.PriceCents, &stock, &p.Restricted)
+		Scan(&p.Code, &p.Name, &p.PriceCents, &stock, &p.Restricted, &p.PhotoVersion)
 	if stock.Valid {
 		value := int(stock.Int32)
 		p.Stock = &value
@@ -399,7 +497,9 @@ func (s *Service) readProduct(r *http.Request, installID uuid.UUID, code string)
 
 func (s *Service) readProducts(r *http.Request, installID uuid.UUID) ([]product, error) {
 	rows, err := s.db.Query(r.Context(), `
-		SELECT code, name, price_cents, stock, restricted
+		SELECT code, name, price_cents, stock, restricted,
+			CASE WHEN photo IS NULL THEN 0 ELSE COALESCE(FLOOR(EXTRACT(EPOCH FROM photo_updated_at))::bigint, 0) END,
+			photo_source
 		FROM products WHERE install_id = $1 ORDER BY name, code`, installID)
 	if err != nil {
 		return nil, err
@@ -409,12 +509,16 @@ func (s *Service) readProducts(r *http.Request, installID uuid.UUID) ([]product,
 	for rows.Next() {
 		var p product
 		var stock pgtype.Int4
-		if err := rows.Scan(&p.Code, &p.Name, &p.PriceCents, &stock, &p.Restricted); err != nil {
+		var photoSource pgtype.Text
+		if err := rows.Scan(&p.Code, &p.Name, &p.PriceCents, &stock, &p.Restricted, &p.PhotoVersion, &photoSource); err != nil {
 			return nil, err
 		}
 		if stock.Valid {
 			value := int(stock.Int32)
 			p.Stock = &value
+		}
+		if photoSource.Valid {
+			p.PhotoSource = photoSource.String
 		}
 		products = append(products, p)
 	}

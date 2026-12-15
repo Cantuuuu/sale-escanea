@@ -32,7 +32,7 @@ func newModule(t *testing.T) module {
 	t.Helper()
 	db, core := saletest.DB(t, migrations.FS), saletest.NewCore(t)
 	origins := sale.Origins{Customer: "https://sale.example", Team: "https://cobros.example", Merchant: "https://negocio.example"}
-	store := escanea.New(db, core.Client(t, "escanea"), origins, slog.New(slog.DiscardHandler))
+	store := escanea.New(db, core.Client(t, "escanea"), origins, nil, slog.New(slog.DiscardHandler))
 	routes := http.NewServeMux()
 	store.Routes(routes)
 	return module{core: core, db: db, store: store, routes: routes}

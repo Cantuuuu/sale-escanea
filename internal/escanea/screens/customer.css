@@ -23,6 +23,7 @@ body.customer {
 }
 .cart li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -31,10 +32,33 @@ body.customer {
   border-radius: 12px;
   background: #fff;
 }
+.line-info {
+  display: flex;
+  flex: 1 1 200px;
+  align-items: center;
+  gap: 12px;
+  min-width: 200px;
+}
+.line-details {
+  flex: 1;
+  min-width: 0;
+}
+.product-photo {
+  width: 48px;
+  height: 48px;
+  flex: none;
+  object-fit: contain;
+  border-radius: 6px;
+}
+.photo-credit {
+  margin-top: 8px;
+}
 .line-controls {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 6px;
+  margin-left: auto;
 }
 .line-controls button {
   min-height: 40px;
