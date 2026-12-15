@@ -2,6 +2,7 @@ package escanea
 
 import (
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -21,6 +22,16 @@ import (
 var files embed.FS
 
 var pages = template.Must(template.ParseFS(files, "screens/*.html"))
+
+type optionalStock struct {
+	Set   bool
+	Value *int
+}
+
+func (s *optionalStock) UnmarshalJSON(data []byte) error {
+	s.Set = true
+	return json.Unmarshal(data, &s.Value)
+}
 
 func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", s.showCustomer)
@@ -108,10 +119,10 @@ func (s *Service) listProducts(w http.ResponseWriter, r *http.Request, merchant 
 
 func (s *Service) saveProduct(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {
 	var input struct {
-		Name       string `json:"name"`
-		PriceCents int64  `json:"price_cents"`
-		Stock      *int   `json:"stock"`
-		Restricted bool   `json:"restricted"`
+		Name       string        `json:"name"`
+		PriceCents int64         `json:"price_cents"`
+		Stock      optionalStock `json:"stock"`
+		Restricted bool          `json:"restricted"`
 	}
 	if !sale.ReadJSON(w, r, &input) {
 		return
@@ -130,7 +141,7 @@ func (s *Service) saveProduct(w http.ResponseWriter, r *http.Request, merchant s
 		sale.ReplyError(w, http.StatusBadRequest, "El precio debe ser mayor a cero.")
 		return
 	}
-	if input.Stock != nil && *input.Stock < 0 {
+	if input.Stock.Value != nil && *input.Stock.Value < 0 {
 		sale.ReplyError(w, http.StatusBadRequest, "Las existencias no pueden ser negativas.")
 		return
 	}
@@ -139,8 +150,9 @@ func (s *Service) saveProduct(w http.ResponseWriter, r *http.Request, merchant s
 		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (install_id, code) DO UPDATE
 		SET name = excluded.name, price_cents = excluded.price_cents,
-			stock = excluded.stock, restricted = excluded.restricted, updated_at = now()`,
-		merchant.InstallID, code, input.Name, input.PriceCents, input.Stock, input.Restricted)
+			stock = CASE WHEN $7 THEN excluded.stock ELSE products.stock END,
+			restricted = excluded.restricted, updated_at = now()`,
+		merchant.InstallID, code, input.Name, input.PriceCents, input.Stock.Value, input.Restricted, input.Stock.Set)
 	if err != nil {
 		s.fail(w, "guardar producto", err)
 		return

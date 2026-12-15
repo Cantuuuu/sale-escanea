@@ -11,6 +11,8 @@ const priceInput = document.querySelector("#price");
 const stockInput = document.querySelector("#stock");
 const restrictedInput = document.querySelector("#restricted");
 let products = [];
+let editingProduct = false;
+let originalStock;
 
 function element(tag, text, className = "") {
   const node = document.createElement(tag);
@@ -39,6 +41,8 @@ function renderProducts() {
       priceInput.value = (product.price_cents / 100).toFixed(2);
       stockInput.value = product.stock === null ? "" : String(product.stock);
       restrictedInput.checked = product.restricted;
+      editingProduct = true;
+      originalStock = product.stock;
       codeInput.focus();
     });
     const remove = element("button", "Borrar");
@@ -109,13 +113,16 @@ form.addEventListener("submit", (event) => {
     if (stock !== null && (!Number.isInteger(stock) || stock < 0)) {
       throw new Error("Las existencias deben ser cero o más.");
     }
-    await call("PUT", `panel/products/${encodeURIComponent(codeInput.value.trim())}`, {
+    const product = {
       name: nameInput.value,
       price_cents: priceCents,
-      stock,
       restricted: restrictedInput.checked,
-    });
+    };
+    if (!editingProduct || stock !== originalStock) product.stock = stock;
+    await call("PUT", `panel/products/${encodeURIComponent(codeInput.value.trim())}`, product);
     form.reset();
+    editingProduct = false;
+    originalStock = undefined;
     await load();
   });
 });

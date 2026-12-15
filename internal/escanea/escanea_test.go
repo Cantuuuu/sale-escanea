@@ -252,6 +252,72 @@ func TestPaymentPaidActualizaCarritoYDescuentaStockUnaSolaVez(t *testing.T) {
 	}
 }
 
+func TestSaveProductWithoutStockKeepsPaidDecrement(t *testing.T) {
+	m := newModule(t)
+	install := uuid.New()
+	stock := 10
+	m.addProduct(t, install, sampleCode, "Pan de molde", 4550, &stock, false)
+	if _, err := m.store.Propose(t.Context(), sale.CustomerScreen, "pass", escanea.Order{
+		InstallID: install, Lines: []escanea.Line{{Code: sampleCode, Qty: 2}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cartID := m.core.Proposals()[0].Metadata["cart_id"]
+	receiver, err := sale.Receiver(m.db, slog.New(slog.DiscardHandler), "escanea", saletest.Secret, sale.Handlers{sale.PaymentPaid: escanea.MarkPaid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	paid := sale.Payment{
+		InstallID: install, PaymentID: uuid.New(), Metadata: map[string]string{"cart_id": cartID},
+	}
+	if status := saletest.SendEvent(t, receiver, "evt_edit_after_sale", sale.PaymentPaid, paid); status != http.StatusNoContent {
+		t.Fatalf("pago: %d", status)
+	}
+
+	m.core.SignIn(&sale.Merchant{InstallID: install})
+	w := m.request(http.MethodPut, "/panel/products/"+sampleCode,
+		`{"name":"Pan actualizado","price_cents":5000,"restricted":false}`, "merchant-pass")
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("actualizar solo precio: %d %s", w.Code, w.Body)
+	}
+	var gotStock, gotPrice int64
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT COALESCE(stock, -999), price_cents FROM products WHERE install_id=$1 AND code=$2`,
+		install, sampleCode).Scan(&gotStock, &gotPrice); err != nil {
+		t.Fatal(err)
+	}
+	if gotStock != 8 || gotPrice != 5000 {
+		t.Errorf("stock=%d precio=%d; quería stock=8 y precio=5000", gotStock, gotPrice)
+	}
+
+	w = m.request(http.MethodPut, "/panel/products/"+sampleCode,
+		`{"name":"Pan actualizado","price_cents":5000,"stock":null,"restricted":false}`, "merchant-pass")
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("quitar control de existencias: %d %s", w.Code, w.Body)
+	}
+	var stockIsNull bool
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT stock IS NULL FROM products WHERE install_id=$1 AND code=$2`, install, sampleCode).Scan(&stockIsNull); err != nil {
+		t.Fatal(err)
+	}
+	if !stockIsNull {
+		t.Error("stock explícitamente null no quitó el control de existencias")
+	}
+
+	w = m.request(http.MethodPut, "/panel/products/96385074",
+		`{"name":"Galletas","price_cents":100,"restricted":false}`, "merchant-pass")
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("crear sin stock: %d %s", w.Code, w.Body)
+	}
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT stock IS NULL FROM products WHERE install_id=$1 AND code=$2`, install, "96385074").Scan(&stockIsNull); err != nil {
+		t.Fatal(err)
+	}
+	if !stockIsNull {
+		t.Error("producto nuevo sin stock no quedó sin control de existencias")
+	}
+}
+
 func TestPaymentPaidAllowsNegativeStockAndReceivesEvent(t *testing.T) {
 	m := newModule(t)
 	install := uuid.New()
