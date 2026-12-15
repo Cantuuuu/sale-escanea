@@ -186,6 +186,19 @@ test("el cliente puede pasar su carrito a caja con un QR", async ({ page }) => {
   await expect(qr).toBeVisible();
   const payload = await qr.getAttribute("data-payload");
   expect(payload).toBe(`ESC1:${panCode}*2`);
+  await customer.getByRole("button", { name: "Ocultar QR" }).click();
+  await expect(qr).toBeHidden();
+  await customer.getByRole("button", { name: "Pasar a caja", exact: true }).click();
+  await expect(qr).toBeVisible();
+  await customer.getByRole("button", { name: "Quitar Pan de molde" }).click();
+  await expect(qr).toBeHidden();
+
+  await customer.getByLabel("Código de barras").fill(panCode);
+  await customer.getByRole("button", { name: "Agregar", exact: true }).click();
+  await customer.getByRole("button", { name: "Agregar una unidad de Pan de molde" }).click();
+  await customer.getByRole("button", { name: "Pasar a caja", exact: true }).click();
+  await expect(qr).toBeVisible();
+  await expect(qr).toHaveAttribute("data-payload", `ESC1:${panCode}*2`);
   await customer.locator("body").screenshot({ path: `${screenshotDir}/customer-cart-qr.png` });
 
   const cashierPage = await page.context().newPage();

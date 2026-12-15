@@ -165,6 +165,7 @@ async function addCode(value, { focusInput = true } = {}) {
       qty: 1,
     });
   }
+  qrSection.hidden = true;
   saveCart();
   renderCart();
   codeInput.value = "";
@@ -256,6 +257,7 @@ list.addEventListener("click", (event) => {
   if (button.dataset.action === "plus" && line.qty < 99) line.qty += 1;
   if (button.dataset.action === "minus" && line.qty > 1) line.qty -= 1;
   if (button.dataset.action === "remove") cart = cart.filter((one) => one.code !== line.code);
+  qrSection.hidden = true;
   saveCart();
   renderCart();
 });

@@ -45,6 +45,9 @@ body.customer {
   justify-items: center;
   gap: 12px;
 }
+.cart-qr[hidden] {
+  display: none;
+}
 #cart-qr {
   display: block;
   width: 240px;
