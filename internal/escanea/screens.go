@@ -43,6 +43,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /panel/products/{code}", s.sale.AsMerchant(s.log, s.saveProduct))
 	mux.HandleFunc("DELETE /panel/products/{code}", s.sale.AsMerchant(s.log, s.deleteProduct))
 	mux.HandleFunc("GET /panel/sales", s.sale.AsMerchant(s.log, s.listSales))
+	mux.HandleFunc("GET /vendor/{file}", serveVendorFile)
 	mux.HandleFunc("GET /{script}", serveScreenFile)
 }
 
@@ -303,11 +304,19 @@ func (s *Service) readProducts(r *http.Request, installID uuid.UUID) ([]product,
 
 func serveScreenFile(w http.ResponseWriter, r *http.Request) {
 	switch r.PathValue("script") {
-	case "customer.js", "customer.css", "panel.js", "panel.css":
+	case "customer.js", "customer.css", "panel.js", "panel.css", "scanner.js":
 		http.ServeFileFS(w, r, files, "screens/"+r.PathValue("script"))
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+func serveVendorFile(w http.ResponseWriter, r *http.Request) {
+	if r.PathValue("file") != "zxing-0.21.3.min.js" {
+		http.NotFound(w, r)
+		return
+	}
+	http.ServeFileFS(w, r, files, "screens/vendor/"+r.PathValue("file"))
 }
 
 func (s *Service) fail(w http.ResponseWriter, action string, err error) {

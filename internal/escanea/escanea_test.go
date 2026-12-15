@@ -483,6 +483,17 @@ func TestCustomerProductsYCarritoVacio(t *testing.T) {
 	}
 }
 
+func TestVendorScannerAssetIsWhitelisted(t *testing.T) {
+	m := newModule(t)
+	w := m.request(http.MethodGet, "/vendor/zxing-0.21.3.min.js", "", "")
+	if w.Code != http.StatusOK || w.Body.Len() < 300_000 {
+		t.Fatalf("ZXing: %d, %d bytes", w.Code, w.Body.Len())
+	}
+	if w = m.request(http.MethodGet, "/vendor/other.js", "", ""); w.Code != http.StatusNotFound {
+		t.Errorf("archivo no permitido: %d", w.Code)
+	}
+}
+
 func TestMerchantRoutesNecesitanPaseYSoloVenSuInstalacion(t *testing.T) {
 	m := newModule(t)
 	install, other := uuid.New(), uuid.New()

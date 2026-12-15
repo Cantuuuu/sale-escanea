@@ -1,13 +1,19 @@
+import { askCamera, onCameraAnswer, startScanner } from "./scanner.js";
 import { attempt, call, pesos, propose, ready } from "./ui/sale.js";
 
 const installId = document.body.dataset.installId;
 const cartKey = `escanea:cart:${installId}`;
 const lastCartKey = `escanea:last-cart:${installId}`;
+const cameraPendingKey = "escanea:camera";
 const list = document.querySelector("#cart");
 const form = document.querySelector("#add-form");
 const codeInput = document.querySelector("#code");
 const total = document.querySelector("#total");
 const proposeButton = document.querySelector("#propose");
+const cameraButton = document.querySelector("#scan-camera");
+const cameraControls = document.querySelector("#camera-controls");
+const video = document.querySelector("#camera-view");
+const problem = document.querySelector("#problem");
 
 function getSessionItem(key) {
   try {
@@ -30,6 +36,8 @@ function removeSessionItem(key) {
 }
 
 let cart = [];
+let cameraRequestInFlight = false;
+let stopCamera = () => {};
 try {
   const stored = JSON.parse(getSessionItem(cartKey) ?? "[]");
   if (Array.isArray(stored)) {
@@ -113,37 +121,102 @@ function quantityButton(label, action, accessibleName, disabled = false) {
   return button;
 }
 
+async function addCode(value, { focusInput = true } = {}) {
+  const code = value.trim();
+  if (!code) throw new Error("Escribe el código de barras.");
+  const product = await call(
+    "GET",
+    `products/${encodeURIComponent(code)}?install_id=${encodeURIComponent(installId)}`,
+  );
+  if (product.restricted) throw new Error(`${product.name} se paga en caja.`);
+  const existing = cart.find((line) => line.code === product.code);
+  if (existing) {
+    if (existing.qty >= 99) throw new Error("No puedes llevar más de 99 de cada producto.");
+    existing.qty += 1;
+    existing.name = product.name;
+    existing.price_cents = product.price_cents;
+  } else {
+    if (cart.length >= 50) throw new Error("Tu carrito admite hasta 50 productos distintos.");
+    cart.push({
+      code: product.code,
+      name: product.name,
+      price_cents: product.price_cents,
+      qty: 1,
+    });
+  }
+  saveCart();
+  renderCart();
+  codeInput.value = "";
+  if (focusInput) codeInput.focus();
+}
+
+function showProblem(message) {
+  problem.textContent = message;
+  problem.hidden = false;
+}
+
+function closeCamera() {
+  stopCamera();
+  stopCamera = () => {};
+  cameraControls.hidden = true;
+  cameraButton.hidden = false;
+}
+
+async function openCamera() {
+  closeCamera();
+  cameraButton.hidden = true;
+  cameraControls.hidden = false;
+  const stop = await startScanner(video, {
+    formats: ["ean_13", "ean_8", "upc_a"],
+    onCode(code) {
+      codeInput.value = code;
+      void attempt(() => addCode(code, { focusInput: false }));
+    },
+    onProblem: showProblem,
+  });
+  if (cameraControls.hidden) stop();
+  else stopCamera = stop;
+}
+
+async function handleCameraAnswer(allowed) {
+  if (getSessionItem(cameraPendingKey) !== "pending") return;
+  removeSessionItem(cameraPendingKey);
+  if (!allowed) {
+    showProblem("Sin cámara. Escribe el código.");
+    return;
+  }
+  await openCamera();
+}
+
+onCameraAnswer((allowed) => {
+  if (!cameraRequestInFlight) void handleCameraAnswer(allowed);
+});
+
 form.addEventListener("submit", (event) => {
   event.preventDefault();
-  void attempt(async () => {
-    const code = codeInput.value.trim();
-    if (!code) throw new Error("Escribe el código de barras.");
-    const product = await call(
-      "GET",
-      `products/${encodeURIComponent(code)}?install_id=${encodeURIComponent(installId)}`,
-    );
-    if (product.restricted) throw new Error(`${product.name} se paga en caja.`);
-    const existing = cart.find((line) => line.code === product.code);
-    if (existing) {
-      if (existing.qty >= 99) throw new Error("No puedes llevar más de 99 de cada producto.");
-      existing.qty += 1;
-      existing.name = product.name;
-      existing.price_cents = product.price_cents;
-    } else {
-      if (cart.length >= 50) throw new Error("Tu carrito admite hasta 50 productos distintos.");
-      cart.push({
-        code: product.code,
-        name: product.name,
-        price_cents: product.price_cents,
-        qty: 1,
-      });
-    }
-    saveCart();
-    renderCart();
-    codeInput.value = "";
-    codeInput.focus();
-  });
+  void attempt(() => addCode(codeInput.value));
 });
+
+cameraButton.addEventListener("click", async () => {
+  problem.hidden = true;
+  cameraButton.disabled = true;
+  cameraRequestInFlight = true;
+  setSessionItem(cameraPendingKey, "pending");
+  try {
+    const allowed = await askCamera();
+    cameraRequestInFlight = false;
+    await handleCameraAnswer(allowed);
+  } catch {
+    cameraRequestInFlight = false;
+    removeSessionItem(cameraPendingKey);
+    showProblem("Sin cámara. Escribe el código.");
+  } finally {
+    cameraRequestInFlight = false;
+    cameraButton.disabled = false;
+  }
+});
+
+document.querySelector("#close-camera").addEventListener("click", closeCamera);
 
 list.addEventListener("click", (event) => {
   if (!(event.target instanceof Element)) return;
@@ -160,10 +233,11 @@ list.addEventListener("click", (event) => {
 });
 
 proposeButton.addEventListener("click", () =>
-  attempt(() => {
+  attempt(async () => {
+    closeCamera();
     const cartID = crypto.randomUUID();
     setSessionItem(lastCartKey, cartID);
-    return propose("proposals", {
+    await propose("proposals", {
       cart_id: cartID,
       lines: cart.map(({ code, qty }) => ({ code, qty })),
     });

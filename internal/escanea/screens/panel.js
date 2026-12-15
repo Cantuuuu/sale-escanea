@@ -1,3 +1,4 @@
+import { askCamera, startScanner } from "./scanner.js";
 import { attempt, call, pesos, ready, toCents } from "./ui/sale.js";
 
 const form = document.querySelector("#product-form");
@@ -9,9 +10,14 @@ const codeInput = document.querySelector("#code");
 const saveButton = document.querySelector("#save-product");
 const cancelEditButton = document.querySelector("#cancel-edit");
 const nameInput = document.querySelector("#name");
+const cameraButton = document.querySelector("#scan-camera");
+const cameraControls = document.querySelector("#camera-controls");
+const video = document.querySelector("#camera-view");
+const problem = document.querySelector("#problem");
 const priceInput = document.querySelector("#price");
 const stockInput = document.querySelector("#stock");
 const restrictedInput = document.querySelector("#restricted");
+let stopCamera = () => {};
 let products = [];
 let editingProduct = false;
 let originalStock;
@@ -24,12 +30,44 @@ function element(tag, text, className = "") {
 }
 
 function resetForm() {
+  closeCamera();
   form.reset();
   codeInput.readOnly = false;
   saveButton.textContent = "Guardar producto";
   cancelEditButton.hidden = true;
   editingProduct = false;
   originalStock = undefined;
+  cameraButton.hidden = false;
+}
+
+function showProblem(message) {
+  problem.textContent = message;
+  problem.hidden = false;
+}
+
+function closeCamera() {
+  stopCamera();
+  stopCamera = () => {};
+  cameraControls.hidden = true;
+  cameraButton.hidden = editingProduct;
+}
+
+async function openCamera() {
+  closeCamera();
+  if (editingProduct) return;
+  cameraButton.hidden = true;
+  cameraControls.hidden = false;
+  const stop = await startScanner(video, {
+    formats: ["ean_13", "ean_8", "upc_a"],
+    onCode(code) {
+      codeInput.value = code;
+      closeCamera();
+      nameInput.focus();
+    },
+    onProblem: showProblem,
+  });
+  if (cameraControls.hidden) stop();
+  else stopCamera = stop;
 }
 
 function renderProducts() {
@@ -47,6 +85,7 @@ function renderProducts() {
     const edit = element("button", "Editar");
     edit.type = "button";
     edit.addEventListener("click", () => {
+      closeCamera();
       codeInput.value = product.code;
       nameInput.value = product.name;
       priceInput.value = (product.price_cents / 100).toFixed(2);
@@ -55,6 +94,7 @@ function renderProducts() {
       editingProduct = true;
       originalStock = product.stock;
       codeInput.readOnly = true;
+      cameraButton.hidden = true;
       saveButton.textContent = "Guardar cambios";
       cancelEditButton.hidden = false;
       nameInput.focus();
@@ -141,6 +181,24 @@ form.addEventListener("submit", (event) => {
 });
 
 cancelEditButton.addEventListener("click", resetForm);
+cameraButton.addEventListener("click", async () => {
+  problem.hidden = true;
+  cameraButton.disabled = true;
+  try {
+    if (!(await askCamera())) {
+      showProblem("Sin cámara. Escribe el código.");
+      return;
+    }
+    await openCamera();
+  } catch {
+    showProblem("Sin cámara. Escribe el código.");
+  } finally {
+    cameraButton.disabled = false;
+  }
+});
+
+document.querySelector("#close-camera").addEventListener("click", closeCamera);
+
 retry.addEventListener("click", () => attempt(load));
 ready();
 void attempt(load);
