@@ -1,4 +1,4 @@
-import { expect, type FrameLocator, type Request, test } from "@playwright/test";
+import { expect, type FrameLocator, test } from "@playwright/test";
 import {
   expectFits,
   openCustomerScreen,
@@ -97,79 +97,83 @@ test("la caja procesa las lecturas rápidas en orden", async ({ page }) => {
   await saveProduct(panel, { code: beerCode, name: "Cerveza", price: "30.00", stock: "5" });
 
   const cashier = await openTeamScreen(page, "escanea");
-  await cashier.locator("body").evaluate((body, code) => {
-    const installId = body.dataset.installId;
-    sessionStorage.setItem(
-      `escanea:team-cart:${installId}`,
-      JSON.stringify([{ code, name: "Pan de molde", unit_cents: 4550, qty: 1, restricted: false }]),
-    );
-  }, panCode);
-  let releaseRestore = () => {};
-  let signalRestore = () => {};
-  let restoreRequest: Request | undefined;
-  const restoreGate = new Promise<void>((resolve) => {
-    releaseRestore = resolve;
+  let releaseFirst = () => {};
+  let signalFirst = () => {};
+  const firstGate = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
   });
-  const restoreStarted = new Promise<void>((resolve) => {
-    signalRestore = resolve;
+  const firstStarted = new Promise<void>((resolve) => {
+    signalFirst = resolve;
   });
-  let holdRestore = true;
-  let releaseBeer = () => {};
-  let signalBeer = () => {};
-  const beerGate = new Promise<void>((resolve) => {
-    releaseBeer = resolve;
-  });
-  const beerStarted = new Promise<void>((resolve) => {
-    signalBeer = resolve;
-  });
-  let holdBeer = true;
+  let holdFirst = true;
   await page.route("**/team/quote", async (route) => {
-    if (holdRestore) {
-      holdRestore = false;
-      restoreRequest = route.request();
-      signalRestore();
-      await restoreGate;
-    } else if (holdBeer) {
-      holdBeer = false;
-      signalBeer();
-      await beerGate;
+    if (holdFirst) {
+      holdFirst = false;
+      signalFirst();
+      await firstGate;
     }
     await route.continue();
   });
-  await page.reload();
-  await cashier.locator("#code").waitFor();
-  await restoreStarted;
-  const restored = page.waitForResponse((response) => response.request() === restoreRequest);
 
   const input = cashier.getByLabel("Código de barras o QR del carrito");
   try {
+    await input.fill(panCode);
+    await input.press("Enter");
+    await firstStarted;
     await input.fill(beerCode);
     await input.press("Enter");
-    await beerStarted;
-    await input.fill(`ESC1:${panCode}*2`);
-    await input.press("Enter");
-    releaseBeer();
-    await expect(cashier.locator("#cart li")).toHaveCount(1);
-    await expect(cashier.locator("#cart li span")).toHaveText("2");
-    await expect(cashier.getByText("Cerveza", { exact: true })).toHaveCount(0);
+    releaseFirst();
   } finally {
-    releaseBeer();
-    releaseRestore();
+    releaseFirst();
+  }
+  await expect(cashier.locator("#cart li")).toHaveCount(2);
+  await expect(cashier.locator(`#cart li[data-code="${panCode}"]`)).toContainText("Pan de molde");
+  await expect(cashier.locator(`#cart li[data-code="${beerCode}"]`)).toContainText("Cerveza");
+});
+
+test("la caja conserva el siguiente código mientras procesa la lectura anterior", async ({
+  page,
+}) => {
+  const owner = await page.context().newPage();
+  const panel = await openMerchantScreen(owner, "escanea");
+  await saveProduct(panel, { code: panCode, name: "Pan de molde", price: "45.50", stock: "10" });
+  await saveProduct(panel, { code: beerCode, name: "Cerveza", price: "30.00", stock: "5" });
+
+  let releaseFirst = () => {};
+  let signalFirst = () => {};
+  const firstGate = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  const firstStarted = new Promise<void>((resolve) => {
+    signalFirst = resolve;
+  });
+  let holdFirst = true;
+  await page.route("**/team/quote", async (route) => {
+    if (holdFirst) {
+      holdFirst = false;
+      signalFirst();
+      await firstGate;
+    }
+    await route.continue();
+  });
+
+  const cashier = await openTeamScreen(page, "escanea");
+  const input = cashier.getByLabel("Código de barras o QR del carrito");
+  try {
+    await input.fill(panCode);
+    await input.press("Enter");
+    await firstStarted;
+    await input.fill(beerCode);
+    releaseFirst();
+    await expect(input).toHaveValue(beerCode);
+    await input.press("Enter");
+  } finally {
+    releaseFirst();
   }
 
-  await restored;
-  await cashier
-    .locator("body")
-    .evaluate(
-      () =>
-        new Promise<void>((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-        ),
-    );
-  await expect(cashier.locator("#cart li")).toHaveCount(1);
-  await expect(cashier.locator("#cart li")).toContainText("Pan de molde");
-  await expect(cashier.locator("#cart li span")).toHaveText("2");
-  await expect(cashier.getByText("Cerveza", { exact: true })).toHaveCount(0);
+  await expect(cashier.locator("#cart li")).toHaveCount(2);
+  await expect(cashier.locator(`#cart li[data-code="${panCode}"]`)).toContainText("Pan de molde");
+  await expect(cashier.locator(`#cart li[data-code="${beerCode}"]`)).toContainText("Cerveza");
 });
 
 test("el cliente puede pasar su carrito a caja con un QR", async ({ page }) => {

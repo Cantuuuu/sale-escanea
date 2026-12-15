@@ -231,7 +231,6 @@ function processRead(value, { focusInput = true } = {}) {
       pendingReads -= 1;
       renderCart();
       if (!focusInput) return;
-      codeInput.value = "";
       codeInput.focus();
     });
 }
