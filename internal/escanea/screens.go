@@ -76,8 +76,14 @@ func (s *Service) showTeam(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	var hasProducts bool
+	if err := s.db.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM products WHERE install_id = $1)`, installID).Scan(&hasProducts); err != nil {
+		s.fail(w, "abrir pantalla de caja", err)
+		return
+	}
 	sale.Render(w, s.log, pages, "team.html", s.origins.Team, map[string]any{
-		"InstallID": installID,
+		"HasProducts": hasProducts,
+		"InstallID":   installID,
 	})
 }
 

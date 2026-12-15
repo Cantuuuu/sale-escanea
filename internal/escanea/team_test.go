@@ -203,10 +203,22 @@ func TestTeamSettingsValidateAndStayWithinMerchant(t *testing.T) {
 
 func TestTeamScreenUsesTeamOrigin(t *testing.T) {
 	m := newModule(t)
-	w := m.request(http.MethodGet, "/team?install_id="+uuid.NewString(), "", "")
+	install := uuid.New()
+	m.addProduct(t, install, sampleCode, "Pan de molde", 4550, nil, false)
+	w := m.request(http.MethodGet, "/team?install_id="+install.String(), "", "")
 	if w.Code != http.StatusOK || !strings.Contains(w.Header().Get("Content-Security-Policy"), "https://cobros.example") ||
 		!strings.Contains(w.Body.String(), "Código de barras o QR del carrito") {
 		t.Fatalf("pantalla team: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestTeamScreenWithoutProductsDoesNotAnnounceReady(t *testing.T) {
+	m := newModule(t)
+	w := m.request(http.MethodGet, "/team?install_id="+uuid.NewString(), "", "")
+	if w.Code != http.StatusOK ||
+		!strings.Contains(w.Body.String(), "Esta tienda todavía no tiene productos. Dalos de alta en el panel.") ||
+		strings.Contains(w.Body.String(), "team.js") {
+		t.Fatalf("pantalla team sin catálogo: %d %s", w.Code, w.Body)
 	}
 }
 
