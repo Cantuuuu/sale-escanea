@@ -108,15 +108,24 @@ test("el comercio puede dar de alta manualmente un código que Open Food Facts n
   test.setTimeout(45_000);
   const owner = await page.context().newPage();
   const panel = await openMerchantScreen(owner, "escanea");
+  await removeProductIfPresent(panel, photoCode);
   await removeProductIfPresent(panel, unknownCode);
 
   const codeInput = panel.getByLabel("Código de barras");
+  await codeInput.fill(photoCode);
+  await codeInput.press("Tab");
+  await expect(panel.getByLabel("Nombre")).toHaveValue(
+    "Pan de molde blanco de harina de trigo",
+    { timeout: 20_000 },
+  );
+
   await codeInput.fill(unknownCode);
   await codeInput.press("Tab");
   await expect(panel.locator("#lookup-note")).toHaveText(
     "Open Food Facts no conoce este código. Escribe el nombre.",
     { timeout: 20_000 },
   );
+  await expect(panel.getByLabel("Nombre")).toHaveValue("");
   await expect(panel.getByLabel("Nombre")).toBeEnabled();
   await panel.getByLabel("Nombre").fill("Producto manual");
   await panel.getByLabel("Precio en pesos").fill("12.00");

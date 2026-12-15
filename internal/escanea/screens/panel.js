@@ -32,6 +32,7 @@ let editingProduct = false;
 let originalStock;
 let installId = "";
 let photoAvailable = false;
+let lastSuggestedName = "";
 let lastLookupCode = "";
 let lookupInFlight = "";
 let lookupRequest = 0;
@@ -52,6 +53,7 @@ function resetForm() {
   editingProduct = false;
   originalStock = undefined;
   photoAvailable = false;
+  lastSuggestedName = "";
   lastLookupCode = "";
   lookupInFlight = "";
   lookupRequest += 1;
@@ -218,6 +220,11 @@ function clearLookup() {
   photoAvailable = false;
 }
 
+function clearSuggestedName() {
+  if (lastSuggestedName && nameInput.value === lastSuggestedName) nameInput.value = "";
+  lastSuggestedName = "";
+}
+
 async function suggestProduct() {
   if (editingProduct) return;
   const code = normalizeLookupCode(codeInput.value);
@@ -247,7 +254,13 @@ async function suggestProduct() {
   try {
     const suggestion = await call("GET", `panel/lookup/${encodeURIComponent(code)}`);
     if (request !== lookupRequest || normalizeLookupCode(codeInput.value) !== code) return;
-    if (!nameInput.value.trim()) nameInput.value = suggestion.name;
+    const suggestedName = suggestion.name || "";
+    if (!nameInput.value.trim() || nameInput.value === lastSuggestedName) {
+      nameInput.value = suggestedName;
+      lastSuggestedName = suggestedName;
+    } else {
+      lastSuggestedName = "";
+    }
     lookupNote.textContent = `Sugerencia de Open Food Facts${suggestion.brand ? ` · ${suggestion.brand}` : ""}`;
     lookupNote.hidden = false;
     photoAvailable = suggestion.has_photo === true;
@@ -257,6 +270,8 @@ async function suggestProduct() {
     lastLookupCode = code;
   } catch (error) {
     if (request !== lookupRequest || normalizeLookupCode(codeInput.value) !== code) return;
+    clearSuggestedName();
+    clearLookup();
     lookupNote.textContent = error.message;
     lookupNote.hidden = false;
     lastLookupCode = "";
