@@ -30,10 +30,10 @@ test("el comercio escanea y la persona compra con cámara permitida", async ({ p
   const owner = await page.context().newPage();
   const panel = await openMerchantScreen(owner, "escanea");
   const scanButton = panel.getByRole("button", { name: "Escanear", exact: true });
-  const scanButtonHidden = expect(scanButton).toBeHidden({ timeout: 2_000 });
+  await expect(scanButton).toBeVisible();
   await scanButton.click();
   await expect(panel.locator("#camera-controls")).toBeVisible();
-  await scanButtonHidden;
+  await expect(scanButton).toBeHidden();
   await expect(panel.getByLabel("Código de barras")).toHaveValue(code, { timeout: 20_000 });
   await expect(panel.getByLabel("Nombre")).toBeFocused();
   await expect(panel.locator("#camera-controls")).toBeHidden();
@@ -51,7 +51,10 @@ test("el comercio escanea y la persona compra con cámara permitida", async ({ p
   await expect(page.getByRole("button", { name: "Permitir", exact: true })).toBeHidden();
   await expect(customer.getByText("Pan de molde")).toBeVisible({ timeout: 20_000 });
   await expect(customer.getByLabel("Código de barras")).not.toBeFocused();
-  const cameraButton = customer.getByRole("button", { name: "Escanear con la cámara", exact: true });
+  const cameraButton = customer.getByRole("button", {
+    name: "Escanear con la cámara",
+    exact: true,
+  });
   await expect(cameraButton).toBeHidden();
   const video = customer.locator("#camera-view");
   await expect(video).toBeVisible();
