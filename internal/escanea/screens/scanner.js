@@ -41,7 +41,7 @@ export async function startScanner(video, { formats, onCode, onProblem }) {
   let stopped = false;
   let scanTimer;
   let lastCode = "";
-  let lastReadAt = 0;
+  let lastSeenAt = 0;
 
   function stop() {
     if (stopped) return;
@@ -59,9 +59,10 @@ export async function startScanner(video, { formats, onCode, onProblem }) {
   function reportCode(code) {
     if (stopped || !code) return;
     const now = Date.now();
-    if (code === lastCode && now - lastReadAt < 2000) return;
+    const heldCode = code === lastCode && now - lastSeenAt <= 1500;
     lastCode = code;
-    lastReadAt = now;
+    lastSeenAt = now;
+    if (heldCode) return;
     navigator.vibrate?.(60);
     onCode(code);
   }

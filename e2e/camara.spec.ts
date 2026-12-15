@@ -51,6 +51,10 @@ test("el comercio escanea y la persona compra con cámara permitida", async ({ p
   await expect
     .poll(() => video.evaluate((element: HTMLVideoElement) => element.readyState))
     .toBeGreaterThan(2);
+  const quantity = customer.locator("#cart li span");
+  await expect(quantity).toHaveText("1");
+  await page.waitForTimeout(5000);
+  await expect(quantity).toHaveText("1");
   await customer.locator("body").screenshot({
     path:
       process.env.ESCANEA_CAMERA_SCREENSHOT ??
