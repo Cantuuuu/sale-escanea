@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"modulo"
 	"modulo/internal/escanea"
@@ -40,6 +41,11 @@ func run(log *slog.Logger, args []string) error {
 		}
 		return sale.Migrate(ctx, db, migrations.FS)
 	}
+
+	if err := escanea.PurgeExpiredPayerRefs(ctx, db); err != nil {
+		log.Error("limpiar referencias vencidas", "error", err)
+	}
+	go purgeExpiredPayerRefs(ctx, db, log)
 
 	var manifest struct {
 		ID string `json:"id"`
@@ -76,4 +82,19 @@ func run(log *slog.Logger, args []string) error {
 		mux.Handle("POST /events", events)
 		store.Routes(mux)
 	}))
+}
+
+func purgeExpiredPayerRefs(ctx context.Context, db *pgxpool.Pool, log *slog.Logger) {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := escanea.PurgeExpiredPayerRefs(ctx, db); err != nil {
+				log.Error("limpiar referencias vencidas", "error", err)
+			}
+		}
+	}
 }

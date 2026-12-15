@@ -6,9 +6,19 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"modulo/kit/sale"
 )
+
+func PurgeExpiredPayerRefs(ctx context.Context, db *pgxpool.Pool) error {
+	if _, err := db.Exec(ctx, `
+		UPDATE payments SET payer_ref = ''
+		WHERE payer_ref <> '' AND paid_at < now() - interval '90 days'`); err != nil {
+		return fmt.Errorf("limpiar referencias vencidas: %w", err)
+	}
+	return nil
+}
 
 func RecordPayment(ctx context.Context, tx pgx.Tx, paid sale.Payment) error {
 	cartID, err := markCartPaid(ctx, tx, paid)

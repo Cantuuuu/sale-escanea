@@ -212,6 +212,48 @@ func TestRecordPaymentClearsReferencesOlderThanNinetyDays(t *testing.T) {
 	}
 }
 
+func TestPurgeExpiredPayerRefsAcrossInstallations(t *testing.T) {
+	m := newModule(t)
+	oldPaymentID, recentPaymentID := uuid.New(), uuid.New()
+	oldInstall, recentInstall := uuid.New(), uuid.New()
+	for _, row := range []struct {
+		paymentID uuid.UUID
+		installID uuid.UUID
+		paidAt    string
+	}{
+		{oldPaymentID, oldInstall, "91 days"},
+		{recentPaymentID, recentInstall, "1 day"},
+	} {
+		if _, err := m.db.Exec(t.Context(), `
+			INSERT INTO payments (payment_id, install_id, amount_cents, concept, payer_ref, paid_at)
+			VALUES ($1, $2, 1, '', $3, now() - $4::interval)`,
+			row.paymentID, row.installID, uuid.NewString(), row.paidAt); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := escanea.PurgeExpiredPayerRefs(t.Context(), m.db); err != nil {
+		t.Fatalf("limpiar referencias vencidas: %v", err)
+	}
+
+	var oldReferenceRemains, recentReferenceRemains bool
+	for _, row := range []struct {
+		paymentID uuid.UUID
+		remains   *bool
+	}{
+		{oldPaymentID, &oldReferenceRemains},
+		{recentPaymentID, &recentReferenceRemains},
+	} {
+		if err := m.db.QueryRow(t.Context(), `
+			SELECT payer_ref <> '' FROM payments WHERE payment_id = $1`, row.paymentID).Scan(row.remains); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if oldReferenceRemains || !recentReferenceRemains {
+		t.Errorf("la limpieza no respetó la antigüedad: antigua=%t reciente=%t", oldReferenceRemains, recentReferenceRemains)
+	}
+}
+
 func TestPaymentCartForeignKeySetsOnlyCartIDNull(t *testing.T) {
 	m := newModule(t)
 	install := uuid.New()
