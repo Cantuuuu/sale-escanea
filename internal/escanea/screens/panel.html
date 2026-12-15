@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="es-MX">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Catálogo</title>
+    <link rel="stylesheet" href="ui/sale.css" />
+    <link rel="stylesheet" href="panel.css" />
+    <script type="module" src="panel.js"></script>
+  </head>
+  <body class="merchant full" data-sale-origin="{{.SaleOrigin}}">
+    <h1>Tu catálogo</h1>
+    <p id="test-amount" class="notice" role="status" hidden></p>
+    <form id="product-form">
+      <label for="code">Código de barras</label>
+      <input id="code" name="code" inputmode="numeric" autocomplete="off" maxlength="32" required />
+      <label for="name">Nombre</label>
+      <input id="name" name="name" maxlength="40" required />
+      <label for="price">Precio en pesos</label>
+      <input id="price" name="price" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" required />
+      <label for="stock">Existencias (opcional)</label>
+      <input id="stock" name="stock" type="number" inputmode="numeric" step="1" placeholder="Sin control" />
+      <label class="check"><input id="restricted" name="restricted" type="checkbox" /> Solo en caja</label>
+      <button id="save-product" class="primary">Guardar producto</button>
+      <button id="cancel-edit" type="button" hidden>Cancelar</button>
+    </form>
+    <p id="problem" class="problem" role="alert" hidden></p>
+    <button id="retry" type="button" hidden>Intentar otra vez</button>
+    <section class="panel-section">
+      <h2>Productos</h2>
+      <p id="empty-products" class="muted">Todavía no agregas productos.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Código</th><th>Producto</th><th>Precio</th><th>Existencias</th><th>Venta</th><th></th></tr>
+          </thead>
+          <tbody id="products"></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="panel-section">
+      <h2>Ventas</h2>
+      <p id="empty-sales" class="muted">Todavía no hay ventas.</p>
+      <div id="sales" class="sales"></div>
+    </section>
+  </body>
+</html>

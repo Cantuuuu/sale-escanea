@@ -1,0 +1,43 @@
+.panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+}
+th,
+td {
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.check input {
+  min-width: 20px;
+  min-height: 20px;
+}
+.negative {
+  color: #b42318;
+  font-weight: 700;
+}
+.notice {
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--warning);
+}
+.sales {
+  display: grid;
+  gap: 12px;
+}

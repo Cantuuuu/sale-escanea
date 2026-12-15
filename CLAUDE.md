@@ -15,8 +15,6 @@ Quien pide el cambio puede no saber programar. Háblale en su idioma, corto y si
 
 Las decisiones que cambian qué hace el módulo o cómo se ve son de quien lo pidió: explícale las opciones en corto, con tu recomendación, y pregúntale. Lo que aprendas del proyecto y haya que recordar siempre va en este archivo o, con `dev-sync-skills`, en `.claude/skills/_shared/project-profile.md`.
 
-Si el módulo todavía es Propina, es el ejemplo: sustitúyelo por el que te pidan. Cambia `internal/propina`, su migración (`00002`), su prueba en `e2e/` e `icon.png`, y en `sale.module.json` `id`, `name`, `description`, `website`, `keywords` y `business_types`. La migración `00001` se queda. Quién hizo el módulo no va en la ficha: lo registra SALE.
-
 **Publicar y registrar lo hace la persona**, siguiendo "Para publicarlo" del `README.md`. La llave la escribe ella en su terminal con `make registro`, y el secreto que le contesta lo pone ella en su servidor: nunca se los pidas en el chat ni los guardes en el repositorio. Tú preparas la ficha y le dices qué revisará SALE.
 
 ## Reglas
@@ -48,6 +46,6 @@ Si el módulo todavía es Propina, es el ejemplo: sustitúyelo por el que te pid
 | `kit/contract/`     | El contrato: `capabilities.md`, `screens.md`, `events.md`, `openapi.yaml`, `schemas/`                                        |
 | `kit/sale/`         | `Client` (`ProposeFrom`, `AsMerchant`), `Receiver` (eventos), `Render` (pantallas), `OpenDB`, `Migrate`, `Handler` y `Serve` |
 | `kit/saletest/`     | Base aparte, eventos firmados y un SALE falso para las pruebas                                                               |
-| `internal/propina/` | El ejemplo: lógica, una pantalla por cada una de la ficha, con sus rutas, y pruebas                                          |
+| `internal/escanea/` | Lógica, pantallas y pruebas                                                                                                  |
 | `cmd/server/`       | Variables, rutas y arranque                                                                                                  |
 | `e2e/sale.ts`       | Abrir cada pantalla, pagar y entrar como comercio en las pruebas de navegador                                                |
