@@ -35,6 +35,14 @@
     <p id="problem" class="problem" role="alert" hidden></p>
     <button id="retry" type="button" hidden>Intentar otra vez</button>
     <section class="panel-section">
+      <h2>Descuentos de caja</h2>
+      <form id="settings-form" class="settings-form">
+        <label for="team-discounts">Porcentajes (de 1 a 50, máximo 4; sepáralos con coma)</label>
+        <input id="team-discounts" inputmode="numeric" autocomplete="off" placeholder="10, 15, 20" />
+        <button class="primary">Guardar descuentos</button>
+      </form>
+    </section>
+    <section class="panel-section">
       <h2>Productos</h2>
       <p id="empty-products" class="muted">Todavía no agregas productos.</p>
       <div class="table-wrap">

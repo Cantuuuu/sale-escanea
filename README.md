@@ -24,6 +24,8 @@ Necesitas [Docker](https://www.docker.com), [Go 1.27](https://go.dev), [Node 24]
 
 La cámara usa `@zxing/library` 0.21.3 (MIT): Chromium en Linux no ofrece `BarcodeDetector` y la CSP bloquea WebAssembly.
 
+El fixture QR de caja se regenera con `node e2e/fixtures/make-qr.cjs`: ZXing lo codifica con corrección M y ffmpeg lo convierte a Y4M.
+
 En ese tablero pagas como cliente, aceptas el cobro como si fueras el banco, entras como comercio y ves cada evento que recibe tu módulo.
 
 ## Hazlo tuyo con Claude

@@ -66,6 +66,21 @@ export async function openTeamScreen(page: Page, module: string) {
   return page.frameLocator("iframe");
 }
 
+/** Manda a su banco el cobro que armó la caja y lo acepta en el banco simulado. */
+export async function payAsTeam(page: Page) {
+  counter += 1;
+  const phone = `56${String(Date.now()).slice(-5)}${String(counter).padStart(3, "0")}`;
+  await page.getByLabel("Celular de tu cliente").fill(phone);
+  await page.getByRole("checkbox", { name: /aceptó recibir este cobro/ }).check();
+  await page.getByRole("button", { name: "Mandar a su banco" }).click();
+  await expect(page.getByRole("heading", { name: "Esperando el pago" })).toBeVisible();
+  const response = await page.request.post(`${BOARD}/pagar-push`);
+  expect(response.ok()).toBe(true);
+  await expect(page.getByRole("heading", { name: "Ya te pagaron" })).toBeVisible({
+    timeout: 15_000,
+  });
+}
+
 /** Abre sin marco la pantalla que está enseñando SALE y comprueba que nada se salga por un lado, del celular a la computadora. */
 export async function expectFits(page: Page, loaded: string) {
   const url = await page.locator("iframe").getAttribute("src");

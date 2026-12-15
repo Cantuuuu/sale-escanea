@@ -27,6 +27,12 @@
         <h2 id="total">$0.00</h2>
       </section>
       <button id="propose" class="primary" type="button" disabled>Seguir con $0.00</button>
+      <button id="pass-to-team" type="button" disabled>Pasar a caja</button>
+      <section id="cart-qr-section" class="card cart-qr" hidden>
+        <p>Enséñale este QR a la caja.</p>
+        <div id="cart-qr-holder"></div>
+        <button id="hide-cart-qr" type="button">Ocultar QR</button>
+      </section>
       <script src="vendor/zxing-0.21.3.min.js"></script>
       <script type="module" src="customer.js"></script>
     {{else}}
