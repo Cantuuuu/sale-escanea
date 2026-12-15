@@ -7,6 +7,7 @@ const salesList = document.querySelector("#sales");
 const settingsForm = document.querySelector("#settings-form");
 const teamDiscountsInput = document.querySelector("#team-discounts");
 const testAmount = document.querySelector("#test-amount");
+const testPaymentNote = document.querySelector("#test-payment-note");
 const retry = document.querySelector("#retry");
 const codeInput = document.querySelector("#code");
 const saveButton = document.querySelector("#save-product");
@@ -26,6 +27,23 @@ const problem = document.querySelector("#problem");
 const priceInput = document.querySelector("#price");
 const stockInput = document.querySelector("#stock");
 const restrictedInput = document.querySelector("#restricted");
+const exitForm = document.querySelector("#exit-form");
+const exitFolioInput = document.querySelector("#exit-folio");
+const exitProblem = document.querySelector("#exit-problem");
+const exitResult = document.querySelector("#exit-result");
+const exitStatus = document.querySelector("#exit-status");
+const exitLines = document.querySelector("#exit-lines");
+const markExitButton = document.querySelector("#mark-exit");
+const statsShare = document.querySelector("#stats-share");
+const statsCustomer = document.querySelector("#stats-customer");
+const statsTeam = document.querySelector("#stats-team");
+const statsPoints = document.querySelector("#stats-points");
+const statsEmptyPoints = document.querySelector("#stats-empty-points");
+const statsPayers = document.querySelector("#stats-payers");
+const statsProblem = document.querySelector("#stats-problem");
+const stats7Button = document.querySelector("#stats-7");
+const stats30Button = document.querySelector("#stats-30");
+const statsSince = document.querySelector("#stats-since");
 let stopCamera = () => {};
 let products = [];
 let editingProduct = false;
@@ -36,6 +54,9 @@ let lastSuggestedName = "";
 let lastLookupCode = "";
 let lookupInFlight = "";
 let lookupRequest = 0;
+let statsDays = 7;
+let exitLookupRequest = 0;
+let shownExitFolio = "";
 
 function element(tag, text, className = "") {
   const node = document.createElement(tag);
@@ -196,7 +217,113 @@ function renderSales(sales) {
     const paidAt = element("time", new Date(sale.paid_at).toLocaleString("es-MX"));
     paidAt.dateTime = sale.paid_at;
     article.append(paidAt);
+    if (sale.exited_at) {
+      article.append(element("p", `Salió ${mexicoTime(sale.exited_at)}`));
+    }
     salesList.append(article);
+  }
+}
+
+function mexicoTime(value) {
+  return new Intl.DateTimeFormat("es-MX", {
+    timeZone: "America/Mexico_City",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(value));
+}
+
+function mexicoShortDate(value) {
+  return new Intl.DateTimeFormat("es-MX", {
+    dateStyle: "short",
+    timeZone: "America/Mexico_City",
+  }).format(new Date(value));
+}
+
+function renderExit(record) {
+  shownExitFolio = record.folio;
+  exitProblem.hidden = true;
+  exitResult.hidden = false;
+  exitStatus.classList.remove("problem");
+  exitLines.replaceChildren();
+  if (!record.paid) {
+    exitStatus.textContent = "Sin pago confirmado. No lo dejes salir todavía.";
+    exitStatus.classList.add("problem");
+    exitLines.hidden = true;
+    markExitButton.hidden = true;
+    return;
+  }
+  exitLines.hidden = false;
+  for (const line of record.lines) {
+    exitLines.append(element("li", `${line.qty} × ${line.name}`));
+  }
+  if (record.exited_at) {
+    exitStatus.textContent = `Ya salió a las ${mexicoTime(record.exited_at)}`;
+    markExitButton.hidden = true;
+    return;
+  }
+  const screen = record.screen === "team" ? "Caja" : "Cliente";
+  exitStatus.textContent = `Pagado · ${pesos(record.total_cents)} · ${screen} · ${mexicoTime(record.paid_at)}`;
+  markExitButton.hidden = false;
+}
+
+function hideExitResult() {
+  exitLookupRequest += 1;
+  shownExitFolio = "";
+  exitResult.hidden = true;
+  markExitButton.hidden = true;
+}
+
+async function lookupExit() {
+  const folio = exitFolioInput.value.trim().toUpperCase();
+  exitFolioInput.value = folio;
+  hideExitResult();
+  const request = exitLookupRequest;
+  exitProblem.hidden = true;
+  try {
+    const record = await call("GET", `panel/exit/${encodeURIComponent(folio)}`);
+    if (request !== exitLookupRequest || exitFolioInput.value.trim().toUpperCase() !== folio)
+      return;
+    renderExit(record);
+  } catch (error) {
+    if (request !== exitLookupRequest || exitFolioInput.value.trim().toUpperCase() !== folio)
+      return;
+    exitProblem.textContent = error.message;
+    exitProblem.hidden = false;
+  }
+}
+
+function renderStats(stats) {
+  statsShare.textContent = `Autocobro: ${stats.share_percent}% de tus cobros`;
+  const since = stats.since ? new Date(stats.since) : null;
+  const periodStart = Date.now() - stats.days * 24 * 60 * 60 * 1000;
+  const showSince = since && Number.isFinite(since.getTime()) && since.getTime() > periodStart;
+  statsSince.hidden = !showSince;
+  statsSince.textContent = showSince
+    ? `Cuenta desde el ${mexicoShortDate(since)}, cuando empezaste a usar esta versión.`
+    : "";
+  statsCustomer.textContent = `Cliente: ${stats.escanea.customer.count} · ${pesos(stats.escanea.customer.amount_cents)}`;
+  statsTeam.textContent = `Caja: ${stats.escanea.team.count} · ${pesos(stats.escanea.team.amount_cents)}`;
+  statsPoints.replaceChildren();
+  statsEmptyPoints.hidden = stats.points.length > 0;
+  for (const point of stats.points) {
+    const row = document.createElement("tr");
+    row.append(element("td", point.point_name));
+    row.append(element("td", `${point.all_count} · ${pesos(point.all_cents)}`));
+    row.append(element("td", `${point.escanea_count} · ${pesos(point.escanea_cents)}`));
+    statsPoints.append(row);
+  }
+  statsPayers.textContent = `Clientes que regresan: ${stats.payers.returning} de ${stats.payers.identified} (${stats.payers.returning_percent}%)`;
+}
+
+async function loadStats() {
+  statsProblem.hidden = true;
+  try {
+    const stats = await call("GET", `panel/stats?days=${statsDays}`);
+    renderStats(stats);
+  } catch (error) {
+    statsProblem.textContent = error.message;
+    statsProblem.hidden = false;
   }
 }
 
@@ -291,8 +418,10 @@ async function refresh() {
   if (!testAmount.hidden) {
     testAmount.textContent = `En una cuenta de prueba se cobra ${pesos(catalog.test_amount_cents)} por pedido, aunque el total sea otro.`;
   }
+  testPaymentNote.hidden = catalog.test_amount_cents === 0;
   const result = await call("GET", "panel/sales");
   renderSales(result.sales);
+  await loadStats();
 }
 
 async function load() {
@@ -368,6 +497,43 @@ cameraButton.addEventListener("click", async () => {
 });
 
 document.querySelector("#close-camera").addEventListener("click", closeCamera);
+exitFolioInput.addEventListener("input", () => {
+  hideExitResult();
+  exitProblem.hidden = true;
+});
+exitForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void lookupExit();
+});
+markExitButton.addEventListener("click", async () => {
+  const folio = shownExitFolio;
+  if (!folio) return;
+  try {
+    const record = await call("POST", `panel/exit/${encodeURIComponent(folio)}`);
+    renderExit(record);
+    const result = await call("GET", "panel/sales");
+    renderSales(result.sales);
+  } catch (error) {
+    if (error.message.includes("Este folio")) {
+      await lookupExit();
+      return;
+    }
+    exitProblem.textContent = error.message;
+    exitProblem.hidden = false;
+  }
+});
+stats7Button.addEventListener("click", () => {
+  statsDays = 7;
+  stats7Button.setAttribute("aria-pressed", "true");
+  stats30Button.setAttribute("aria-pressed", "false");
+  void loadStats();
+});
+stats30Button.addEventListener("click", () => {
+  statsDays = 30;
+  stats7Button.setAttribute("aria-pressed", "false");
+  stats30Button.setAttribute("aria-pressed", "true");
+  void loadStats();
+});
 
 retry.addEventListener("click", () => attempt(load));
 ready();

@@ -195,7 +195,7 @@ func TestCartStatusRouteIsScopedToInstall(t *testing.T) {
 		t.Fatalf("carrito desde otra tienda: %d %s", w.Code, w.Body)
 	}
 
-	receiver, err := sale.Receiver(m.db, slog.New(slog.DiscardHandler), "escanea", saletest.Secret, sale.Handlers{sale.PaymentPaid: escanea.MarkPaid})
+	receiver, err := sale.Receiver(m.db, slog.New(slog.DiscardHandler), "escanea", saletest.Secret, sale.Handlers{sale.PaymentPaid: escanea.RecordPayment})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +287,7 @@ func TestPaymentPaidActualizaCarritoYDescuentaStockUnaSolaVez(t *testing.T) {
 	cartID := m.core.Proposals()[0].Metadata["cart_id"]
 	point := &sale.Point{ID: uuid.New(), Name: "Caja"}
 	paid := sale.Payment{InstallID: install, PaymentID: uuid.New(), AmountCents: 1, Metadata: map[string]string{"cart_id": cartID}, Point: point}
-	receiver, err := sale.Receiver(m.db, slog.New(slog.DiscardHandler), "escanea", saletest.Secret, sale.Handlers{sale.PaymentPaid: escanea.MarkPaid})
+	receiver, err := sale.Receiver(m.db, slog.New(slog.DiscardHandler), "escanea", saletest.Secret, sale.Handlers{sale.PaymentPaid: escanea.RecordPayment})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +332,7 @@ func TestSaveProductWithoutStockKeepsPaidDecrement(t *testing.T) {
 		t.Fatal(err)
 	}
 	cartID := m.core.Proposals()[0].Metadata["cart_id"]
-	receiver, err := sale.Receiver(m.db, slog.New(slog.DiscardHandler), "escanea", saletest.Secret, sale.Handlers{sale.PaymentPaid: escanea.MarkPaid})
+	receiver, err := sale.Receiver(m.db, slog.New(slog.DiscardHandler), "escanea", saletest.Secret, sale.Handlers{sale.PaymentPaid: escanea.RecordPayment})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -420,7 +420,7 @@ func TestPaymentPaidAllowsNegativeStockAndReceivesEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	cartID := m.core.Proposals()[0].Metadata["cart_id"]
-	receiver, err := sale.Receiver(m.db, slog.New(slog.DiscardHandler), "escanea", saletest.Secret, sale.Handlers{sale.PaymentPaid: escanea.MarkPaid})
+	receiver, err := sale.Receiver(m.db, slog.New(slog.DiscardHandler), "escanea", saletest.Secret, sale.Handlers{sale.PaymentPaid: escanea.RecordPayment})
 	if err != nil {
 		t.Fatal(err)
 	}

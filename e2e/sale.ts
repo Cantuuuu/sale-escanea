@@ -3,6 +3,7 @@ import { expect, type Page } from "@playwright/test";
 
 const BOARD = "http://localhost:8780";
 let counter = 0;
+const payerPhones = new WeakMap<Page, string>();
 
 /** Espera a que SALE dé de alta el módulo: una página abierta antes no lo muestra hasta recargarla. */
 async function waitForModule(page: Page, module: string) {
@@ -16,26 +17,37 @@ async function waitForModule(page: Page, module: string) {
 }
 
 /** El QR del comercio de ejemplo que abre el módulo. */
-export async function openCustomerScreen(page: Page, module: string) {
+export async function openCustomerScreen(page: Page, module: string, phoneNumber?: string) {
   const qr = await waitForModule(page, module);
   await page.goto(`/p/q/${qr}`);
   counter += 1;
   const phoneInput = page.getByLabel("Tu número de celular");
+  if (phoneNumber) await expect(phoneInput).toBeVisible();
   if (await phoneInput.isVisible()) {
-    const phone = `55${String(Date.now()).slice(-5)}${String(counter).padStart(3, "0")}`;
+    const phone =
+      phoneNumber ?? `55${String(Date.now()).slice(-5)}${String(counter).padStart(3, "0")}`;
     await phoneInput.fill(phone);
+    if (phoneNumber) await expect(phoneInput).toHaveValue(phoneNumber);
+    payerPhones.set(page, phone);
     await page.getByRole("button", { name: "Continuar" }).click();
   }
   return page.frameLocator("iframe");
 }
 
 /** Confirma lo que propuso el módulo y lo acepta en el banco simulado. */
-export async function pay(page: Page) {
+export async function pay(page: Page, { forgetAfter = true }: { forgetAfter?: boolean } = {}) {
   await page.getByRole("button", { name: "Mandar el cobro a mi banco" }).click();
   await expect(page.getByRole("heading", { name: "Acepta en la app de tu banco" })).toBeVisible();
   const response = await page.request.post(`${BOARD}/pagar-push`);
   expect(response.ok()).toBe(true);
   await expect(page.getByRole("heading", { name: /Ya pagaste/ })).toBeVisible({ timeout: 15_000 });
+  const phone = payerPhones.get(page);
+  if (forgetAfter && phone) await forgetPayer(page, phone);
+}
+
+export async function forgetPayer(page: Page, phone: string) {
+  const response = await page.request.post(`${BOARD}/olvidar`, { form: { phone } });
+  expect(response.ok()).toBe(true);
 }
 
 async function signInAsOwner(page: Page) {
@@ -80,6 +92,35 @@ export async function payAsTeam(page: Page) {
   await expect(page.getByRole("heading", { name: "Esperando el pago" })).toBeVisible();
   const response = await page.request.post(`${BOARD}/pagar-push`);
   expect(response.ok()).toBe(true);
+  await expect(page.getByRole("heading", { name: "Ya te pagaron" })).toBeVisible({
+    timeout: 15_000,
+  });
+  await forgetPayer(page, phone);
+}
+
+/** Paga con el QR de CoDi desde SALE Cobros, sin proponer desde el módulo. */
+export async function payManualQr(page: Page, amount: string, concept: string) {
+  await signInAsOwner(page);
+  const response = await page.request.get("/api/merchant/qrs");
+  expect(response.ok()).toBe(true);
+  const { qrs } = await response.json();
+  const point = qrs.find((one: { slug: string }) => one.slug === "ejemploqrescanea");
+  if (!point) throw new Error("No encontramos el QR de prueba.");
+
+  await page.addInitScript(() => sessionStorage.setItem("cobros-en-el-navegador", ""));
+  await page.goto(`/comercio/cobrar/monto?qr=${point.id}`);
+  const amountInput = page.getByLabel("Monto en pesos");
+  if (await amountInput.isEnabled()) {
+    await amountInput.fill(amount);
+  } else {
+    await expect(amountInput).toHaveValue(amount);
+  }
+  await page.getByLabel("Concepto (opcional)").fill(concept);
+  await page.getByRole("button", { name: /Seguir/ }).click();
+  await page.getByRole("button", { name: "Enseñar QR de CoDi" }).click();
+  await expect(page.locator('svg[aria-label="QR de CoDi del cobro"]')).toBeVisible();
+  const payment = await page.request.post(`${BOARD}/pagar-qr`);
+  expect(payment.ok()).toBe(true);
   await expect(page.getByRole("heading", { name: "Ya te pagaron" })).toBeVisible({
     timeout: 15_000,
   });

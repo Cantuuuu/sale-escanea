@@ -396,35 +396,3 @@ func newFolio() (string, error) {
 func invalid(message string) error {
 	return &ValidationError{Message: message}
 }
-
-func MarkPaid(ctx context.Context, tx pgx.Tx, paid sale.Payment) error {
-	cartID, err := uuid.Parse(paid.Metadata["cart_id"])
-	if err != nil || cartID == uuid.Nil {
-		return nil
-	}
-	var pointID any
-	var pointName any
-	if paid.Point != nil {
-		pointID, pointName = paid.Point.ID, paid.Point.Name
-	}
-	tag, err := tx.Exec(ctx, `
-		UPDATE carts
-		SET payment_id = $3, paid_at = $4, point_id = $5, point_name = $6
-		WHERE id = $1 AND install_id = $2 AND payment_id IS NULL AND paid_at IS NULL`,
-		cartID, paid.InstallID, paid.PaymentID, paid.PaidAt, pointID, pointName)
-	if err != nil {
-		return fmt.Errorf("marcar carrito pagado: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return nil
-	}
-	if _, err := tx.Exec(ctx, `
-		UPDATE products p SET stock = p.stock - l.qty
-		FROM cart_lines l
-		WHERE l.cart_id = $1 AND l.install_id = $2
-			AND p.install_id = $2 AND p.code = l.code AND p.stock IS NOT NULL`,
-		cartID, paid.InstallID); err != nil {
-		return fmt.Errorf("descontar existencias: %w", err)
-	}
-	return nil
-}

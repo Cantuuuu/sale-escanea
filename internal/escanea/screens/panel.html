@@ -11,6 +11,50 @@
   </head>
   <body class="merchant full" data-sale-origin="{{.SaleOrigin}}">
     <h1>Tu catálogo</h1>
+    <section class="panel-section">
+      <h2>Salida</h2>
+      <form id="exit-form" class="exit-form">
+        <label for="exit-folio">Folio del comprobante</label>
+        <div class="exit-search">
+          <input id="exit-folio" inputmode="text" maxlength="4" autocapitalize="characters" autocomplete="off" required />
+          <button class="primary">Buscar</button>
+        </div>
+      </form>
+      <p class="muted">El folio viene en el comprobante de SALE del cliente.</p>
+      <p id="exit-problem" class="problem" role="alert" hidden></p>
+      <div id="exit-result" class="exit-result" hidden>
+        <p id="exit-status" class="exit-status" role="status"></p>
+        <ul id="exit-lines"></ul>
+        <button id="mark-exit" class="primary" type="button" hidden>Marcar salida</button>
+      </div>
+    </section>
+    <section class="panel-section">
+      <h2>Resumen</h2>
+      <div class="stats-chips" role="group" aria-label="Periodo del resumen">
+        <button id="stats-7" type="button" aria-pressed="true">7 días</button>
+        <button id="stats-30" type="button" aria-pressed="false">30 días</button>
+      </div>
+      <p id="stats-share" class="summary-highlight"></p>
+      <p id="stats-since" class="muted" hidden></p>
+      <p class="muted">Si no aceptaste que Escanea vea todos tus cobros, aquí solo salen los suyos.</p>
+      <div class="summary-counts">
+        <p id="stats-customer"></p>
+        <p id="stats-team"></p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>QR</th><th>Cobros</th><th>Autocobro</th></tr>
+          </thead>
+          <tbody id="stats-points"></tbody>
+        </table>
+      </div>
+      <p id="stats-empty-points" class="muted" hidden>Todavía no hay cobros en este periodo.</p>
+      <p id="stats-payers"></p>
+      <p class="muted">Solo cuenta a quien aceptó que lo reconocieran; los pagos con QR de CoDi no cuentan.</p>
+      <p id="test-payment-note" class="muted" hidden>En la cuenta de prueba cada pago cuenta como $0.01.</p>
+      <p id="stats-problem" class="problem" role="alert" hidden></p>
+    </section>
     <p id="test-amount" class="notice" role="status" hidden></p>
     <form id="product-form">
       <label for="code">Código de barras</label>
