@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"modulo"
 	"modulo/internal/escanea"
 	"modulo/kit/sale"
