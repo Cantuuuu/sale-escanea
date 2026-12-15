@@ -1,13 +1,18 @@
 <img src=".github/readme/portada.png" width="100%" alt="SALE. Módulos hechos por ti: dale algo más a cada pago.">
 
-# Módulos para SALE
+# Escanea y Llévatelo
 
-**[Empieza](#empieza)** · **[Con Claude](#hazlo-tuyo-con-claude)** · **[A mano](#o-hazlo-a-mano)** · **[Comandos](#comandos)** · **[Publicar](#para-publicarlo)** · **[El contrato](kit/contract/README.md)**
+Un módulo de SALE para tiendas: el cliente escanea sus productos con la cámara de su celular y paga sin hacer fila.
 
-SALE es una forma de pagar con CoDi en México: escaneas un QR, aceptas en la app de tu banco y listo.
-Un **módulo** le agrega algo a ese pago: un menú, propina, puntos, un lector de códigos de barras para la caja. Vive en tu servidor y se conecta a SALE por red.
+- **Cliente:** escanea o escribe los códigos, ve su total y paga con SALE. Si prefiere pasar a caja, le enseña un QR con su carrito.
+- **Caja:** carga ese QR, suma productos con un lector USB o con la cámara, da los descuentos que solo da el equipo y cobra lo que es "Solo en caja".
+- **Dueño:** arma su catálogo escaneando, con nombre y foto sugeridos por Open Food Facts, y lleva existencias. También ve sus ventas, qué parte de sus cobros pasa por autocobro, cuántos clientes regresan y, en la puerta, si un folio ya pagó.
 
-Este repositorio trae todo para hacer el tuyo: un módulo de ejemplo que funciona (Propina), el contrato, piezas listas y **SALE completo en tu computadora**, con banco y dinero de mentira.
+Hasta dónde llega el contrato de SALE, y qué hace el módulo donde no llega: **[FRONTERA.md](FRONTERA.md)**.
+
+Está hecho desde la plantilla [sale-modulo](https://github.com/sale-mx/sale-modulo). Lo de abajo explica cómo correrlo.
+
+**[Empieza](#empieza)** · **[Comandos](#comandos)** · **[Publicar](#para-publicarlo)** · **[El contrato](kit/contract/README.md)**
 
 <img src=".github/readme/pasos.png" width="100%" alt="1. Tu módulo dice cuánto. 2. SALE manda el cobro. 3. SALE te avisa que ya pagaron.">
 
@@ -48,14 +53,14 @@ Primero te dice si se puede. Luego lo planea contigo, lo construye con pruebas y
 
 ## O hazlo a mano
 
-| Dónde                 | Qué                                                                                  |
-| --------------------- | ------------------------------------------------------------------------------------ |
-| `sale.module.json`    | La ficha: nombre, ícono, pantallas y cómo te buscan. **Cambia el `id`**              |
-| `internal/propina/`   | El módulo de ejemplo. Sustitúyelo por el tuyo                                        |
-| `migrations/`         | Sus tablas                                                                           |
-| `e2e/propina.spec.ts` | Su prueba de punta a punta                                                           |
-| `kit/contract/`       | El contrato. Empieza por [lo que se puede y lo que no](kit/contract/capabilities.md) |
-| `kit/sale/`           | Piezas listas: firma, eventos, pantallas, estilos                                    |
+| Dónde               | Qué                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------ |
+| `sale.module.json`  | La ficha: nombre, ícono, pantallas y cómo te buscan. **Cambia el `id`**              |
+| `internal/escanea/` | El módulo: lógica, pantallas y pruebas                                               |
+| `migrations/`       | Sus tablas                                                                           |
+| `e2e/`              | Pruebas de punta a punta contra SALE dev                                             |
+| `kit/contract/`     | El contrato. Empieza por [lo que se puede y lo que no](kit/contract/capabilities.md) |
+| `kit/sale/`         | Piezas listas: firma, eventos, pantallas, estilos                                    |
 
 ¿Otro lenguaje? También: el contrato es solo HTTP. Conserva `kit/`, `dev/`, `e2e/` y `sale.module.json`, escucha en el puerto 8782 y publica tu ficha. En el `Makefile` cambia lo que corren `run`, `check`, `test` y `audit`, y en `.github/actions/preparar` cambia Go por lo tuyo. `make e2e` te dice si cumples el contrato.
 
