@@ -1,0 +1,265 @@
+package escanea_test
+
+import (
+	"log/slog"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"modulo/internal/escanea"
+	"modulo/kit/sale"
+	"modulo/kit/saletest"
+)
+
+func paymentEvents(t *testing.T, m module) http.Handler {
+	t.Helper()
+	handler, err := sale.Receiver(m.db, slog.New(slog.DiscardHandler), "escanea", saletest.Secret, sale.Handlers{
+		sale.PaymentPaid:    escanea.RecordPayment,
+		sale.PayerForgotten: escanea.ForgetPayer,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return handler
+}
+
+func sendEvent(t *testing.T, handler http.Handler, id, kind string, payment sale.Payment) {
+	t.Helper()
+	if status := saletest.SendEvent(t, handler, id, kind, payment); status != http.StatusNoContent {
+		t.Fatalf("evento %s: %d", kind, status)
+	}
+}
+
+func TestRecordPaymentKeepsStockIdempotentAndMatchesAlreadyPaidCart(t *testing.T) {
+	m := newModule(t)
+	install := uuid.New()
+	stock := 5
+	m.addProduct(t, install, sampleCode, "Pan", 4550, &stock, false)
+	if _, err := m.store.Propose(t.Context(), sale.CustomerScreen, "pass", escanea.Order{
+		InstallID: install, Lines: []escanea.Line{{Code: sampleCode, Qty: 2}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cartID, err := uuid.Parse(m.core.Proposals()[0].Metadata["cart_id"])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	handler := paymentEvents(t, m)
+	paymentID := uuid.New()
+	anonymousCode := uuid.NewString()
+	point := &sale.Point{ID: uuid.New(), Name: "Caja"}
+	paid := sale.Payment{
+		InstallID: install, PaymentID: paymentID, AmountCents: 1, Concept: "Escanea",
+		Metadata: map[string]string{"cart_id": cartID.String()}, PayerRef: anonymousCode,
+		Point: point,
+	}
+	sendEvent(t, handler, "payment-first", sale.PaymentPaid, paid)
+	sendEvent(t, handler, "payment-first", sale.PaymentPaid, paid)
+	sendEvent(t, handler, "payment-same-id", sale.PaymentPaid, paid)
+
+	secondPayment := paid
+	secondPayment.PaymentID = uuid.New()
+	sendEvent(t, handler, "payment-already-paid-cart", sale.PaymentPaid, secondPayment)
+
+	var storedPayments, associatedPayments int
+	var gotStock int
+	var gotAmount int64
+	var gotConcept string
+	var gotPayer bool
+	var gotPoint bool
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT count(*), count(*) FILTER (WHERE cart_id = $2)
+		FROM payments WHERE install_id = $1`, install, cartID).Scan(&storedPayments, &associatedPayments); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.db.QueryRow(t.Context(), `SELECT stock FROM products WHERE install_id = $1 AND code = $2`, install, sampleCode).Scan(&gotStock); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT amount_cents, concept, payer_ref = $2, point_id = $3 AND point_name = $4
+		FROM payments WHERE payment_id = $1`, paymentID, anonymousCode, point.ID, point.Name).
+		Scan(&gotAmount, &gotConcept, &gotPayer, &gotPoint); err != nil {
+		t.Fatal(err)
+	}
+	if storedPayments != 2 || associatedPayments != 2 || gotStock != 3 || gotAmount != 1 || gotConcept != "Escanea" || !gotPayer || !gotPoint {
+		t.Errorf("pagos=%d asociados=%d existencias=%d monto=%d concepto=%q código guardado=%t QR guardado=%t",
+			storedPayments, associatedPayments, gotStock, gotAmount, gotConcept, gotPayer, gotPoint)
+	}
+}
+
+func TestRecordPaymentDoesNotAssociateUnknownOrOtherInstallCart(t *testing.T) {
+	m := newModule(t)
+	install := uuid.New()
+	otherInstall := uuid.New()
+	stock := 4
+	m.addProduct(t, install, sampleCode, "Pan", 4550, &stock, false)
+	if _, err := m.store.Propose(t.Context(), sale.CustomerScreen, "pass", escanea.Order{
+		InstallID: install, Lines: []escanea.Line{{Code: sampleCode, Qty: 1}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cartID, err := uuid.Parse(m.core.Proposals()[0].Metadata["cart_id"])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	handler := paymentEvents(t, m)
+	sendEvent(t, handler, "payment-other-install", sale.PaymentPaid, sale.Payment{
+		InstallID: otherInstall, PaymentID: uuid.New(), AmountCents: 250, Concept: "Otro módulo",
+		Metadata: map[string]string{"cart_id": cartID.String()},
+	})
+	sendEvent(t, handler, "payment-random-cart", sale.PaymentPaid, sale.Payment{
+		InstallID: install, PaymentID: uuid.New(), AmountCents: 375, Concept: "Sin carrito",
+		Metadata: map[string]string{"cart_id": uuid.NewString()},
+	})
+	sendEvent(t, handler, "payment-empty-metadata", sale.PaymentPaid, sale.Payment{
+		InstallID: install, PaymentID: uuid.New(), AmountCents: 125, Concept: "Cobro de otra pantalla",
+		Metadata: map[string]string{},
+	})
+
+	var unpaid bool
+	var gotStock int
+	var unmatched, noPoint int
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT paid_at IS NULL FROM carts WHERE id = $1 AND install_id = $2`, cartID, install).Scan(&unpaid); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.db.QueryRow(t.Context(), `SELECT stock FROM products WHERE install_id = $1 AND code = $2`, install, sampleCode).Scan(&gotStock); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT count(*) FILTER (WHERE cart_id IS NULL), count(*) FILTER (WHERE point_id IS NULL AND point_name IS NULL)
+		FROM payments`).Scan(&unmatched, &noPoint); err != nil {
+		t.Fatal(err)
+	}
+	if !unpaid || gotStock != 4 || unmatched != 3 || noPoint != 3 {
+		t.Errorf("carrito impago=%t existencias=%d pagos sin carrito=%d sin QR=%d", unpaid, gotStock, unmatched, noPoint)
+	}
+}
+
+func TestForgetPayerOnlyClearsMatchingInstallAndIgnoresEmptyReference(t *testing.T) {
+	m := newModule(t)
+	install := uuid.New()
+	otherInstall := uuid.New()
+	anonymousCode := uuid.NewString()
+	paymentID := uuid.New()
+	for _, row := range []struct {
+		id      uuid.UUID
+		install uuid.UUID
+	}{
+		{id: paymentID, install: install},
+		{id: uuid.New(), install: otherInstall},
+	} {
+		if _, err := m.db.Exec(t.Context(), `
+			INSERT INTO payments (payment_id, install_id, amount_cents, concept, payer_ref, paid_at)
+			VALUES ($1, $2, 1, '', $3, now())`, row.id, row.install, anonymousCode); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	handler := paymentEvents(t, m)
+	sendEvent(t, handler, "forget-one-install", sale.PayerForgotten, sale.Payment{
+		InstallID: install, PayerRef: anonymousCode,
+	})
+	sendEvent(t, handler, "forget-empty-reference", sale.PayerForgotten, sale.Payment{
+		InstallID: otherInstall,
+	})
+
+	var forgottenStillSet, otherStillSet bool
+	if err := m.db.QueryRow(t.Context(), `SELECT payer_ref <> '' FROM payments WHERE payment_id = $1`, paymentID).Scan(&forgottenStillSet); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT payer_ref <> '' FROM payments WHERE install_id = $1`, otherInstall).Scan(&otherStillSet); err != nil {
+		t.Fatal(err)
+	}
+	if forgottenStillSet || !otherStillSet {
+		t.Errorf("la solicitud no quedó aislada por instalación: objetivo=%t otro=%t", forgottenStillSet, otherStillSet)
+	}
+}
+
+func TestRecordPaymentClearsReferencesOlderThanNinetyDays(t *testing.T) {
+	m := newModule(t)
+	install := uuid.New()
+	stalePaymentID := uuid.New()
+	if _, err := m.db.Exec(t.Context(), `
+		INSERT INTO payments (payment_id, install_id, amount_cents, concept, payer_ref, paid_at)
+		VALUES ($1, $2, 100, '', $3, now() - interval '91 days')`,
+		stalePaymentID, install, uuid.NewString()); err != nil {
+		t.Fatal(err)
+	}
+
+	handler := paymentEvents(t, m)
+	currentPaymentID := uuid.New()
+	sendEvent(t, handler, "payment-triggers-retention", sale.PaymentPaid, sale.Payment{
+		InstallID: install, PaymentID: currentPaymentID, AmountCents: 50, Concept: "Mostrador",
+		PayerRef: uuid.NewString(),
+	})
+
+	var staleStillSet, currentStillSet bool
+	if err := m.db.QueryRow(t.Context(), `SELECT payer_ref <> '' FROM payments WHERE payment_id = $1`, stalePaymentID).Scan(&staleStillSet); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.db.QueryRow(t.Context(), `SELECT payer_ref <> '' FROM payments WHERE payment_id = $1`, currentPaymentID).Scan(&currentStillSet); err != nil {
+		t.Fatal(err)
+	}
+	if staleStillSet || !currentStillSet {
+		t.Errorf("retención incorrecta: antiguo=%t actual=%t", staleStillSet, currentStillSet)
+	}
+}
+
+func TestPaymentCartForeignKeySetsOnlyCartIDNull(t *testing.T) {
+	m := newModule(t)
+	install := uuid.New()
+	m.addProduct(t, install, sampleCode, "Pan", 100, nil, false)
+	if _, err := m.store.Propose(t.Context(), sale.CustomerScreen, "pass", escanea.Order{
+		InstallID: install, Lines: []escanea.Line{{Code: sampleCode, Qty: 1}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cartID, err := uuid.Parse(m.core.Proposals()[0].Metadata["cart_id"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	paymentID := uuid.New()
+	if _, err := m.db.Exec(t.Context(), `
+		INSERT INTO payments (payment_id, install_id, amount_cents, concept, cart_id, paid_at)
+		VALUES ($1, $2, 100, '', $3, now())`, paymentID, install, cartID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.db.Exec(t.Context(), `DELETE FROM carts WHERE id = $1 AND install_id = $2`, cartID, install); err != nil {
+		t.Fatal(err)
+	}
+
+	var storedCartID pgtype.UUID
+	var storedInstallID uuid.UUID
+	if err := m.db.QueryRow(t.Context(), `
+		SELECT cart_id, install_id FROM payments WHERE payment_id = $1`, paymentID).Scan(&storedCartID, &storedInstallID); err != nil {
+		t.Fatal(err)
+	}
+	if storedCartID.Valid || storedInstallID != install {
+		t.Errorf("cart_id nulo=%t install_id conservado=%t", !storedCartID.Valid, storedInstallID == install)
+	}
+}
+
+func TestRecordPaymentUsesEventTime(t *testing.T) {
+	m := newModule(t)
+	install := uuid.New()
+	handler := paymentEvents(t, m)
+	paymentID := uuid.New()
+	sendEvent(t, handler, "payment-event-time", sale.PaymentPaid, sale.Payment{
+		InstallID: install, PaymentID: paymentID, AmountCents: 1,
+	})
+
+	var paidAt time.Time
+	if err := m.db.QueryRow(t.Context(), `SELECT paid_at FROM payments WHERE payment_id = $1`, paymentID).Scan(&paidAt); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(paidAt) > time.Minute || paidAt.After(time.Now().Add(time.Second)) {
+		t.Errorf("se guardó una hora inesperada para el evento")
+	}
+}

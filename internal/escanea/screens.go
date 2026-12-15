@@ -49,6 +49,9 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /panel/products/{code}", s.sale.AsMerchant(s.log, s.saveProduct))
 	mux.HandleFunc("DELETE /panel/products/{code}", s.sale.AsMerchant(s.log, s.deleteProduct))
 	mux.HandleFunc("GET /panel/sales", s.sale.AsMerchant(s.log, s.listSales))
+	mux.HandleFunc("GET /panel/stats", s.sale.AsMerchant(s.log, s.panelStats))
+	mux.HandleFunc("GET /panel/exit/{folio}", s.sale.AsMerchant(s.log, s.panelExit))
+	mux.HandleFunc("POST /panel/exit/{folio}", s.sale.AsMerchant(s.log, s.markPanelExit))
 	mux.HandleFunc("GET /panel/settings", s.sale.AsMerchant(s.log, s.getPanelSettings))
 	mux.HandleFunc("PUT /panel/settings", s.sale.AsMerchant(s.log, s.savePanelSettings))
 	mux.HandleFunc("GET /vendor/{file}", serveVendorFile)
@@ -415,13 +418,13 @@ func (s *Service) deleteProduct(w http.ResponseWriter, r *http.Request, merchant
 func (s *Service) listSales(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {
 	rows, err := s.db.Query(r.Context(), `
 		WITH recent AS (
-			SELECT id, folio, screen, subtotal_cents, discount_percent, total_cents, paid_at, point_name
+			SELECT id, folio, screen, subtotal_cents, discount_percent, total_cents, paid_at, point_name, exited_at
 			FROM carts
 			WHERE install_id = $1 AND paid_at IS NOT NULL
 			ORDER BY paid_at DESC
 			LIMIT 50
 		)
-		SELECT c.id, c.folio, c.screen, c.subtotal_cents, c.discount_percent, c.total_cents, c.paid_at, c.point_name,
+		SELECT c.id, c.folio, c.screen, c.subtotal_cents, c.discount_percent, c.total_cents, c.paid_at, c.point_name, c.exited_at,
 			l.code, l.name, l.unit_cents, l.qty
 		FROM recent c
 		JOIN cart_lines l ON l.cart_id = c.id AND l.install_id = $1
@@ -447,6 +450,7 @@ func (s *Service) listSales(w http.ResponseWriter, r *http.Request, merchant sal
 		TotalCents      int64      `json:"total_cents"`
 		PaidAt          time.Time  `json:"paid_at"`
 		PointName       string     `json:"point_name"`
+		ExitedAt        *time.Time `json:"exited_at"`
 		Lines           []saleLine `json:"lines"`
 	}
 	sales := make([]saleRecord, 0, 50)
@@ -455,9 +459,10 @@ func (s *Service) listSales(w http.ResponseWriter, r *http.Request, merchant sal
 		var id uuid.UUID
 		var record saleRecord
 		var pointName pgtype.Text
+		var exitedAt pgtype.Timestamptz
 		var line saleLine
 		if err := rows.Scan(&id, &record.Folio, &record.Screen, &record.SubtotalCents, &record.DiscountPercent,
-			&record.TotalCents, &record.PaidAt, &pointName,
+			&record.TotalCents, &record.PaidAt, &pointName, &exitedAt,
 			&line.Code, &line.Name, &line.UnitCents, &line.Qty); err != nil {
 			s.fail(w, "leer ventas", err)
 			return
@@ -466,6 +471,10 @@ func (s *Service) listSales(w http.ResponseWriter, r *http.Request, merchant sal
 			record.ID = id
 			if pointName.Valid {
 				record.PointName = pointName.String
+			}
+			if exitedAt.Valid {
+				value := exitedAt.Time
+				record.ExitedAt = &value
 			}
 			record.Lines = make([]saleLine, 0, 4)
 			sales = append(sales, record)

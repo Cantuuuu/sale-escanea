@@ -63,10 +63,12 @@ test("el dueño puede cambiar el precio cuando las existencias quedaron negativa
   await customer.getByRole("button", { name: "Seguir con $91.00" }).click();
   await pay(page);
 
-  await owner.reload();
-  panel = owner.frameLocator("iframe");
-  product = panel.getByRole("row", { name: /Pan de molde/ });
-  await expect(product.locator("td").nth(3)).toHaveText("-1");
+  await expect(async () => {
+    await owner.reload();
+    panel = owner.frameLocator("iframe");
+    product = panel.getByRole("row", { name: /Pan de molde/ });
+    await expect(product.locator("td").nth(3)).toHaveText("-1");
+  }).toPass({ timeout: 15_000 });
   await product.getByRole("button", { name: "Editar" }).click();
   await panel.getByLabel("Precio en pesos").fill("50.00");
   await panel.getByRole("button", { name: "Guardar cambios", exact: true }).click();
