@@ -121,7 +121,7 @@ function quantityButton(label, action, accessibleName, disabled = false) {
   return button;
 }
 
-async function addCode(value) {
+async function addCode(value, { focusInput = true } = {}) {
   const code = value.trim();
   if (!code) throw new Error("Escribe el código de barras.");
   const product = await call(
@@ -147,7 +147,7 @@ async function addCode(value) {
   saveCart();
   renderCart();
   codeInput.value = "";
-  codeInput.focus();
+  if (focusInput) codeInput.focus();
 }
 
 function showProblem(message) {
@@ -167,7 +167,7 @@ async function openCamera() {
     formats: ["ean_13", "ean_8", "upc_a"],
     onCode(code) {
       codeInput.value = code;
-      void attempt(() => addCode(code));
+      void attempt(() => addCode(code, { focusInput: false }));
     },
     onProblem: showProblem,
   });

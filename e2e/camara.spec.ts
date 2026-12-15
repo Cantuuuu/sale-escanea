@@ -45,6 +45,7 @@ test("el comercio escanea y la persona compra con cámara permitida", async ({ p
   await page.getByRole("button", { name: "Permitir", exact: true }).click();
   await expect(page.getByRole("button", { name: "Permitir", exact: true })).toBeHidden();
   await expect(customer.getByText("Pan de molde")).toBeVisible({ timeout: 20_000 });
+  await expect(customer.getByLabel("Código de barras")).not.toBeFocused();
   const video = customer.locator("#camera-view");
   await expect(video).toBeVisible();
   await expect
