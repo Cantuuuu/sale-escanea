@@ -95,7 +95,7 @@ func (s *Service) proposeCustomer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) listProducts(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {
-	products, err := readProducts(r, s, merchant.InstallID)
+	products, err := s.readProducts(r, merchant.InstallID)
 	if err != nil {
 		s.fail(w, "leer catálogo", err)
 		return
@@ -239,7 +239,7 @@ func (s *Service) readProduct(r *http.Request, installID uuid.UUID, code string)
 	return p, err
 }
 
-func readProducts(r *http.Request, s *Service, installID uuid.UUID) ([]product, error) {
+func (s *Service) readProducts(r *http.Request, installID uuid.UUID) ([]product, error) {
 	rows, err := s.db.Query(r.Context(), `
 		SELECT code, name, price_cents, stock, restricted
 		FROM products WHERE install_id = $1 ORDER BY name, code`, installID)

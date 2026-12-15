@@ -252,6 +252,42 @@ func TestPaymentPaidActualizaCarritoYDescuentaStockUnaSolaVez(t *testing.T) {
 	}
 }
 
+func TestPaymentPaidAllowsNegativeStockAndReceivesEvent(t *testing.T) {
+	m := newModule(t)
+	install := uuid.New()
+	stock := 1
+	m.addProduct(t, install, sampleCode, "Pan de molde", 4550, &stock, false)
+	if _, err := m.store.Propose(t.Context(), sale.CustomerScreen, "pass", escanea.Order{
+		InstallID: install, Lines: []escanea.Line{{Code: sampleCode, Qty: 2}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cartID := m.core.Proposals()[0].Metadata["cart_id"]
+	receiver, err := sale.Receiver(m.db, slog.New(slog.DiscardHandler), "escanea", saletest.Secret, sale.Handlers{sale.PaymentPaid: escanea.MarkPaid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const eventID = "evt_negative_stock"
+	paid := sale.Payment{
+		InstallID: install, PaymentID: uuid.New(), Metadata: map[string]string{"cart_id": cartID},
+	}
+	if status := saletest.SendEvent(t, receiver, eventID, sale.PaymentPaid, paid); status != http.StatusNoContent {
+		t.Fatalf("pago con stock insuficiente: %d", status)
+	}
+
+	var gotStock int
+	if err := m.db.QueryRow(t.Context(), `SELECT stock FROM products WHERE install_id=$1 AND code=$2`, install, sampleCode).Scan(&gotStock); err != nil {
+		t.Fatal(err)
+	}
+	var received bool
+	if err := m.db.QueryRow(t.Context(), `SELECT EXISTS(SELECT 1 FROM received_events WHERE module=$1 AND event_id=$2)`, "escanea", eventID).Scan(&received); err != nil {
+		t.Fatal(err)
+	}
+	if gotStock != -1 || !received {
+		t.Errorf("stock=%d, evento recibido=%t", gotStock, received)
+	}
+}
+
 func TestCustomerProductsYCarritoVacio(t *testing.T) {
 	m := newModule(t)
 	install := uuid.New()

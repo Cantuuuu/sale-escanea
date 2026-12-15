@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Tu carrito</title>
-    <link rel="stylesheet" href="/ui/sale.css" />
-    <link rel="stylesheet" href="/customer.css" />
+    <link rel="stylesheet" href="ui/sale.css" />
+    <link rel="stylesheet" href="customer.css" />
   </head>
   <body class="customer" data-sale-origin="{{.SaleOrigin}}" data-install-id="{{.InstallID}}">
     {{if .HasProducts}}
@@ -22,7 +22,7 @@
         <h2 id="total">$0.00</h2>
       </section>
       <button id="propose" class="primary" type="button" disabled>Seguir con $0.00</button>
-      <script type="module" src="/customer.js"></script>
+      <script type="module" src="customer.js"></script>
     {{else}}
       <p>Esta tienda todavía no tiene productos.</p>
     {{end}}

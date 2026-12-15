@@ -4,7 +4,7 @@ CREATE TABLE products (
     code text NOT NULL CHECK (code ~ '^[0-9]+$'),
     name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 40),
     price_cents bigint NOT NULL CHECK (price_cents > 0),
-    stock integer CHECK (stock IS NULL OR stock >= 0),
+    stock integer,
     restricted boolean NOT NULL DEFAULT false,
     updated_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (install_id, code)

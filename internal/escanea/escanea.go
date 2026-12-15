@@ -111,27 +111,23 @@ func (s *Service) Propose(ctx context.Context, screen sale.Screen, pass string, 
 		return "", err
 	}
 
-	var proposalID string
+	folio, err := nextFolio(ctx, s.db, order.InstallID)
+	if err != nil {
+		return "", err
+	}
+	cartID := uuid.New()
+	proposalID, err := s.sale.ProposeFrom(ctx, screen, sale.Proposal{
+		SessionToken: pass,
+		InstallID:    order.InstallID,
+		AmountCents:  subtotal,
+		Concept:      fmt.Sprintf("Escanea %s · %d art.", folio, itemCount),
+		Metadata:     map[string]string{"cart_id": cartID.String()},
+	})
+	if err != nil {
+		return "", err
+	}
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, order.InstallID.String()); err != nil {
-			return fmt.Errorf("bloquear folios: %w", err)
-		}
-		folio, err := nextFolio(ctx, tx, order.InstallID)
-		if err != nil {
-			return err
-		}
-		cartID := uuid.New()
-		proposalID, err = s.sale.ProposeFrom(ctx, screen, sale.Proposal{
-			SessionToken: pass,
-			InstallID:    order.InstallID,
-			AmountCents:  subtotal,
-			Concept:      fmt.Sprintf("Escanea %s · %d art.", folio, itemCount),
-			Metadata:     map[string]string{"cart_id": cartID.String()},
-		})
-		if err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, `
+		_, err := tx.Exec(ctx, `
 			INSERT INTO carts (id, install_id, folio, screen, subtotal_cents, total_cents)
 			VALUES ($1, $2, $3, $4, $5, $5)`, cartID, order.InstallID, folio, screen, subtotal)
 		if err != nil {
@@ -237,14 +233,14 @@ func (s *Service) findProducts(ctx context.Context, installID uuid.UUID, codes [
 	return found, nil
 }
 
-func nextFolio(ctx context.Context, tx pgx.Tx, installID uuid.UUID) (string, error) {
+func nextFolio(ctx context.Context, db *pgxpool.Pool, installID uuid.UUID) (string, error) {
 	for range 10 {
 		folio, err := newFolio()
 		if err != nil {
 			return "", fmt.Errorf("generar folio: %w", err)
 		}
 		var exists bool
-		if err := tx.QueryRow(ctx, `
+		if err := db.QueryRow(ctx, `
 			SELECT EXISTS (
 				SELECT 1 FROM carts
 				WHERE install_id = $1 AND folio = $2

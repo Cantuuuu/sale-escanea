@@ -82,7 +82,7 @@ form.addEventListener("submit", (event) => {
     if (!code) throw new Error("Escribe el código de barras.");
     const product = await call(
       "GET",
-      `/products/${encodeURIComponent(code)}?install_id=${encodeURIComponent(installId)}`,
+      `products/${encodeURIComponent(code)}?install_id=${encodeURIComponent(installId)}`,
     );
     if (product.restricted) throw new Error(`${product.name} se paga en caja.`);
     const existing = cart.find((line) => line.code === product.code);
@@ -122,7 +122,7 @@ list.addEventListener("click", (event) => {
 });
 
 proposeButton.addEventListener("click", () =>
-  attempt(() => propose("/proposals", { lines: cart.map(({ code, qty }) => ({ code, qty })) })),
+  attempt(() => propose("proposals", { lines: cart.map(({ code, qty }) => ({ code, qty })) })),
 );
 
 renderCart();

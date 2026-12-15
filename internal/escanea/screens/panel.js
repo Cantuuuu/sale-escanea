@@ -45,7 +45,7 @@ function renderProducts() {
     remove.type = "button";
     remove.addEventListener("click", () =>
       attempt(async () => {
-        await call("DELETE", `/panel/products/${encodeURIComponent(product.code)}`);
+        await call("DELETE", `panel/products/${encodeURIComponent(product.code)}`);
         await load();
       }),
     );
@@ -77,14 +77,14 @@ function renderSales(sales) {
 }
 
 async function refresh() {
-  const catalog = await call("GET", "/panel/products");
+  const catalog = await call("GET", "panel/products");
   products = catalog.products;
   renderProducts();
   testAmount.hidden = catalog.test_amount_cents === 0;
   if (!testAmount.hidden) {
     testAmount.textContent = `En una cuenta de prueba se cobra ${pesos(catalog.test_amount_cents)} por pedido, aunque el total sea otro.`;
   }
-  const result = await call("GET", "/panel/sales");
+  const result = await call("GET", "panel/sales");
   renderSales(result.sales);
 }
 
@@ -109,7 +109,7 @@ form.addEventListener("submit", (event) => {
     if (stock !== null && (!Number.isInteger(stock) || stock < 0)) {
       throw new Error("Las existencias deben ser cero o más.");
     }
-    await call("PUT", `/panel/products/${encodeURIComponent(codeInput.value.trim())}`, {
+    await call("PUT", `panel/products/${encodeURIComponent(codeInput.value.trim())}`, {
       name: nameInput.value,
       price_cents: priceCents,
       stock,
