@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-const testUserAgent = "sale-escanea/1.0 (https://github.com/Cantuuuu/sale-escanea)"
+const testUserAgent = "sale-escanea/1.0 (https://github.com/crucerlabs/sale-escanea)"
 
 func testPNG(t *testing.T) []byte {
 	t.Helper()

@@ -17,7 +17,7 @@ import (
 const (
 	defaultOFFBaseURL   = "https://world.openfoodfacts.org"
 	defaultOFFImageHost = "images.openfoodfacts.org"
-	defaultOFFUserAgent = "sale-escanea/1.0 (https://github.com/Cantuuuu/sale-escanea)"
+	defaultOFFUserAgent = "sale-escanea/1.0 (https://github.com/crucerlabs/sale-escanea)"
 	offLookupTimeout    = 3 * time.Second
 	offImageTimeout     = 15 * time.Second
 	offLookupMaxBytes   = 64 * 1024
