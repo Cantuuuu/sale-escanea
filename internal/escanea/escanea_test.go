@@ -470,6 +470,10 @@ func TestCustomerProductsYCarritoVacio(t *testing.T) {
 	if w.Code != http.StatusNotFound {
 		t.Errorf("producto ajeno: %d %s", w.Code, w.Body)
 	}
+	w = m.request(http.MethodGet, "/", "", "")
+	if w.Code != http.StatusNotFound || w.Body.String() != "404 page not found\n" {
+		t.Errorf("customer sin instalación: %d %s", w.Code, w.Body)
+	}
 	w = m.request(http.MethodGet, "/?install_id="+install.String(), "", "")
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Esta tienda todavía no tiene productos.") || strings.Contains(w.Body.String(), "customer.js") {
 		t.Errorf("pantalla vacía: %d %s", w.Code, w.Body)

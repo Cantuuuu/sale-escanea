@@ -49,7 +49,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 func (s *Service) showCustomer(w http.ResponseWriter, r *http.Request) {
 	installID, err := sale.InstallID(r)
 	if err != nil {
-		sale.ReplyError(w, http.StatusNotFound, "No encontramos este carrito.")
+		http.NotFound(w, r)
 		return
 	}
 	var hasProducts bool
