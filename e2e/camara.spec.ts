@@ -29,10 +29,15 @@ async function addProduct(page: Page) {
 test("el comercio escanea y la persona compra con cámara permitida", async ({ page }, testInfo) => {
   const owner = await page.context().newPage();
   const panel = await openMerchantScreen(owner, "escanea");
-  await panel.getByRole("button", { name: "Escanear", exact: true }).click();
+  const scanButton = panel.getByRole("button", { name: "Escanear", exact: true });
+  const scanButtonHidden = expect(scanButton).toBeHidden({ timeout: 2_000 });
+  await scanButton.click();
+  await expect(panel.locator("#camera-controls")).toBeVisible();
+  await scanButtonHidden;
   await expect(panel.getByLabel("Código de barras")).toHaveValue(code, { timeout: 20_000 });
   await expect(panel.getByLabel("Nombre")).toBeFocused();
   await expect(panel.locator("#camera-controls")).toBeHidden();
+  await expect(scanButton).toBeVisible();
   await panel.getByLabel("Nombre").fill("Pan de molde");
   await panel.getByLabel("Precio en pesos").fill("45.50");
   await panel.getByLabel("Existencias (opcional)").fill("10");
@@ -46,6 +51,8 @@ test("el comercio escanea y la persona compra con cámara permitida", async ({ p
   await expect(page.getByRole("button", { name: "Permitir", exact: true })).toBeHidden();
   await expect(customer.getByText("Pan de molde")).toBeVisible({ timeout: 20_000 });
   await expect(customer.getByLabel("Código de barras")).not.toBeFocused();
+  const cameraButton = customer.getByRole("button", { name: "Escanear con la cámara", exact: true });
+  await expect(cameraButton).toBeHidden();
   const video = customer.locator("#camera-view");
   await expect(video).toBeVisible();
   await expect
@@ -61,6 +68,7 @@ test("el comercio escanea y la persona compra con cámara permitida", async ({ p
       testInfo.outputPath("camara-customer-camera-open.png"),
   });
   await customer.getByRole("button", { name: "Cerrar cámara", exact: true }).click();
+  await expect(cameraButton).toBeVisible();
   await expect(customer.getByRole("button", { name: "Seguir con $45.50" })).toBeEnabled();
   await customer.getByRole("button", { name: "Seguir con $45.50" }).click();
   await expect(page.getByText(/Escanea [A-Z2-9]{4} · 1 art\./)).toBeVisible();

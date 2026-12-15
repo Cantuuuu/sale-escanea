@@ -159,9 +159,12 @@ function closeCamera() {
   stopCamera();
   stopCamera = () => {};
   cameraControls.hidden = true;
+  cameraButton.hidden = false;
 }
 
 async function openCamera() {
+  closeCamera();
+  cameraButton.hidden = true;
   cameraControls.hidden = false;
   const stop = await startScanner(video, {
     formats: ["ean_13", "ean_8", "upc_a"],

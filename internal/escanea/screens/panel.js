@@ -49,10 +49,13 @@ function closeCamera() {
   stopCamera();
   stopCamera = () => {};
   cameraControls.hidden = true;
+  cameraButton.hidden = editingProduct;
 }
 
 async function openCamera() {
+  closeCamera();
   if (editingProduct) return;
+  cameraButton.hidden = true;
   cameraControls.hidden = false;
   const stop = await startScanner(video, {
     formats: ["ean_13", "ean_8", "upc_a"],
