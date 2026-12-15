@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es-MX">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tu carrito</title>
+    <link rel="stylesheet" href="/ui/sale.css" />
+    <link rel="stylesheet" href="/customer.css" />
+  </head>
+  <body class="customer" data-sale-origin="{{.SaleOrigin}}" data-install-id="{{.InstallID}}">
+    {{if .HasProducts}}
+      <h1>Arma tu carrito</h1>
+      <form id="add-form">
+        <label for="code">Código de barras</label>
+        <input id="code" name="code" inputmode="numeric" autocomplete="off" maxlength="32" required />
+        <button class="primary">Agregar</button>
+      </form>
+      <p id="problem" class="problem" role="alert" hidden></p>
+      <ol id="cart" class="cart" aria-live="polite"></ol>
+      <section class="card">
+        <p class="muted">Total guía</p>
+        <h2 id="total">$0.00</h2>
+      </section>
+      <button id="propose" class="primary" type="button" disabled>Seguir con $0.00</button>
+      <script type="module" src="/customer.js"></script>
+    {{else}}
+      <p>Esta tienda todavía no tiene productos.</p>
+    {{end}}
+  </body>
+</html>

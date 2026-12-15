@@ -1,0 +1,28 @@
+body.customer {
+  padding: 16px 20px;
+}
+.cart {
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  list-style: none;
+}
+.cart li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+.line-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.line-controls button {
+  min-height: 40px;
+  padding-inline: 10px;
+}

@@ -1,18 +1,29 @@
 {
   "$schema": "./kit/contract/schemas/manifest.schema.json",
   "contract": "1",
-  "id": "propina",
-  "name": "Propina",
-  "description": "Tus clientes eligen cuánta propina dejar antes de pagar su cuenta.",
+  "id": "escanea",
+  "name": "Escanea y Llévatelo",
+  "description": "Tus clientes escanean sus productos con su celular y pagan sin hacer fila.",
   "icon": "/icon.png",
-  "website": "https://github.com/sale-mx/sale-modulo",
-  "keywords": ["propina", "propinas", "meseros", "servicio", "cuenta"],
-  "business_types": ["restaurants", "beauty", "services"],
-  "screens": { "customer": "/", "team": "/team", "merchant": "/settings" },
+  "website": "https://github.com/Cantuuuu/sale-escanea",
+  "keywords": [
+    "autocobro",
+    "escanear",
+    "código de barras",
+    "tienda",
+    "abarrotes",
+    "fila",
+    "caja",
+    "catálogo",
+    "inventario",
+    "autoservicio"
+  ],
+  "business_types": ["retail"],
+  "screens": { "customer": "/", "merchant": "/panel" },
   "events": { "path": "/events" },
   "stores": [
-    "Los porcentajes que ofrece cada comercio",
-    "Cuenta y propina de cada pago, sin datos de quien pagó"
+    "Catálogo de cada comercio: códigos, nombres, precios y existencias",
+    "Cada carrito pagado: productos, total, folio y QR donde se cobró, sin datos de quien pagó"
   ],
   "external_services": []
 }
