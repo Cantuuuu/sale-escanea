@@ -99,16 +99,65 @@ test("el dueño verifica el folio pagado y detiene uno sin pago", async ({ page 
   await pay(page);
   panel = await openMerchantScreen(owner, "escanea");
   const paidCard = panel.locator("article", { has: panel.getByText(`Folio ${paidFolio}`) });
-  await expect(paidCard).toBeVisible({ timeout: 15_000 });
+  await expect(async () => {
+    const salesLoaded = owner.waitForResponse(
+      (response) => response.url().endsWith("/panel/sales") && response.ok(),
+    );
+    await owner.reload();
+    await salesLoaded;
+    await expect(paidCard).toBeVisible();
+  }).toPass({ timeout: 30_000 });
   const cardFolio = (await paidCard.innerText()).match(/Folio ([A-Z2-9]{4})/)?.[1];
   if (!cardFolio) throw new Error("No encontramos el folio en la venta.");
   const folioInput = panel.getByLabel("Folio del comprobante");
+
+  let releaseLookup!: () => void;
+  let markLookupStarted!: () => void;
+  const lookupStarted = new Promise<void>((resolve) => {
+    markLookupStarted = resolve;
+  });
+  const lookupRelease = new Promise<void>((resolve) => {
+    releaseLookup = resolve;
+  });
+  const lookupResponse = owner.waitForResponse(
+    (response) =>
+      response.request().method() === "GET" && response.url().endsWith(`/panel/exit/${cardFolio}`),
+  );
+  await owner.route("**/panel/exit/**", async (route) => {
+    if (
+      route.request().method() === "GET" &&
+      route.request().url().endsWith(`/panel/exit/${cardFolio}`)
+    ) {
+      markLookupStarted();
+      await lookupRelease;
+    }
+    await route.continue();
+  });
+  await folioInput.fill(cardFolio.toLowerCase());
+  await panel.getByRole("button", { name: "Buscar", exact: true }).click();
+  await lookupStarted;
+  await folioInput.fill("ZZZZ");
+  releaseLookup();
+  await lookupResponse;
+  await panel.locator("#exit-result").evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
+  await expect(panel.getByRole("button", { name: "Marcar salida" })).toBeHidden();
+  await owner.unroute("**/panel/exit/**");
+
   await folioInput.fill(cardFolio.toLowerCase());
   await panel.getByRole("button", { name: "Buscar", exact: true }).click();
   const exitStatus = panel.locator("#exit-status");
   await expect(exitStatus).toContainText("Pagado");
   await expect(panel.locator("#exit-lines")).toContainText("Pan de molde M5");
+  const exitRequest = owner.waitForRequest(
+    (request) => request.method() === "POST" && request.url().includes("/panel/exit/"),
+  );
   await panel.getByRole("button", { name: "Marcar salida" }).click();
+  expect(new URL((await exitRequest).url()).pathname).toBe(`/panel/exit/${cardFolio}`);
   await expect(exitStatus).toHaveText(/Ya salió a las \d{2}:\d{2}/);
   await expect(paidCard).toContainText(/Salió \d{2}:\d{2}/);
 

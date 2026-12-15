@@ -55,6 +55,8 @@ let lastLookupCode = "";
 let lookupInFlight = "";
 let lookupRequest = 0;
 let statsDays = 7;
+let exitLookupRequest = 0;
+let shownExitFolio = "";
 
 function element(tag, text, className = "") {
   const node = document.createElement(tag);
@@ -239,6 +241,7 @@ function mexicoShortDate(value) {
 }
 
 function renderExit(record) {
+  shownExitFolio = record.folio;
   exitProblem.hidden = true;
   exitResult.hidden = false;
   exitStatus.classList.remove("problem");
@@ -264,15 +267,27 @@ function renderExit(record) {
   markExitButton.hidden = false;
 }
 
+function hideExitResult() {
+  exitLookupRequest += 1;
+  shownExitFolio = "";
+  exitResult.hidden = true;
+  markExitButton.hidden = true;
+}
+
 async function lookupExit() {
   const folio = exitFolioInput.value.trim().toUpperCase();
   exitFolioInput.value = folio;
+  hideExitResult();
+  const request = exitLookupRequest;
   exitProblem.hidden = true;
-  exitResult.hidden = true;
   try {
     const record = await call("GET", `panel/exit/${encodeURIComponent(folio)}`);
+    if (request !== exitLookupRequest || exitFolioInput.value.trim().toUpperCase() !== folio)
+      return;
     renderExit(record);
   } catch (error) {
+    if (request !== exitLookupRequest || exitFolioInput.value.trim().toUpperCase() !== folio)
+      return;
     exitProblem.textContent = error.message;
     exitProblem.hidden = false;
   }
@@ -483,7 +498,7 @@ cameraButton.addEventListener("click", async () => {
 
 document.querySelector("#close-camera").addEventListener("click", closeCamera);
 exitFolioInput.addEventListener("input", () => {
-  exitResult.hidden = true;
+  hideExitResult();
   exitProblem.hidden = true;
 });
 exitForm.addEventListener("submit", (event) => {
@@ -491,7 +506,8 @@ exitForm.addEventListener("submit", (event) => {
   void lookupExit();
 });
 markExitButton.addEventListener("click", async () => {
-  const folio = exitFolioInput.value.trim().toUpperCase();
+  const folio = shownExitFolio;
+  if (!folio) return;
   try {
     const record = await call("POST", `panel/exit/${encodeURIComponent(folio)}`);
     renderExit(record);
