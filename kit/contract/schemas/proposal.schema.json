@@ -15,7 +15,7 @@
     "metadata": {
       "type": "object",
       "additionalProperties": { "type": "string" },
-      "description": "Vuelve tal cual en payment.paid. Sin datos personales."
+      "description": "Vuelve tal cual en payment.paid y payment.closed_outside. Sin datos personales."
     }
   }
 }

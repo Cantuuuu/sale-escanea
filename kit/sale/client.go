@@ -50,33 +50,29 @@ func newSigner(secret string) (*standardwebhooks.Webhook, error) {
 	return signer, nil
 }
 
-// Screen es la pantalla que propone: SALE rechaza el pase de cualquier otra.
+// Screen es la pantalla que abrió el pase. SALE rechaza el de cualquier otra con ErrWrongScreen.
 type Screen string
 
 const (
 	CustomerScreen Screen = "customer"
 	TeamScreen     Screen = "team"
+	MerchantScreen Screen = "merchant"
 )
 
 type Proposal struct {
 	SessionToken string    `json:"session_token"`
 	InstallID    uuid.UUID `json:"install_id"`
 	// Screen la pone ProposeFrom.
-	Screen      Screen            `json:"screen,omitempty"`
+	Screen      Screen            `json:"screen"`
 	AmountCents int64             `json:"amount_cents"`
 	Concept     string            `json:"concept"`
 	Metadata    map[string]string `json:"metadata"`
 }
 
-// ProposeFrom registra el monto en SALE diciendo desde qué pantalla. Así lo que solo da el equipo,
-// como un descuento, no lo pide quien paga con su pase: SALE contesta ErrWrongScreen.
+// ProposeFrom registra el monto en SALE diciendo desde qué pantalla, customer o team, y devuelve el
+// identificador que el navegador puede llevar. Así lo que solo da el equipo no lo pide quien paga con su pase.
 func (c *Client) ProposeFrom(ctx context.Context, screen Screen, p Proposal) (id string, err error) {
 	p.Screen = screen
-	return c.Propose(ctx, p)
-}
-
-// Propose registra el monto sin decir la pantalla: SALE acepta el pase de customer o de team. Mejor ProposeFrom.
-func (c *Client) Propose(ctx context.Context, p Proposal) (id string, err error) {
 	var out struct {
 		ProposalID string `json:"proposal_id"`
 	}
@@ -84,17 +80,51 @@ func (c *Client) Propose(ctx context.Context, p Proposal) (id string, err error)
 	return out.ProposalID, err
 }
 
-// Merchant es el comercio que tiene abierta la pantalla de configuración.
+// Merchant es el dueño, en la pantalla merchant.
 type Merchant struct {
 	InstallID uuid.UUID `json:"install_id"`
 	// TestAmountCents es lo que se cobra por cada pedido con una cuenta de prueba; cero, su total.
 	TestAmountCents int64 `json:"test_amount_cents"`
 }
 
-// CheckMerchant le pregunta a SALE de quién es el pase. Uno vencido o inventado es un RejectedError.
+// Team es quien cobra, en la pantalla team, en ese QR.
+type Team struct {
+	InstallID       uuid.UUID `json:"install_id"`
+	TestAmountCents int64     `json:"test_amount_cents"`
+	Point           Point     `json:"point"`
+	// Member es siempre el mismo para esa persona en esta instalación: guárdalo en lo que cree.
+	Member Member `json:"member"`
+}
+
+// Member reconoce a alguien del equipo sin decir quién es.
+type Member struct {
+	ID string `json:"id"`
+}
+
+// Customer es quien paga, en la pantalla customer. SALE nunca dice quién es: solo en qué QR está.
+type Customer struct {
+	InstallID       uuid.UUID `json:"install_id"`
+	TestAmountCents int64     `json:"test_amount_cents"`
+	Point           Point     `json:"point"`
+}
+
+// CheckMerchant le pregunta a SALE de quién es el pase del dueño. Uno vencido o inventado es un RejectedError.
 func (c *Client) CheckMerchant(ctx context.Context, sessionToken string) (merchant Merchant, err error) {
-	err = c.post(ctx, "sessions", map[string]string{"session_token": sessionToken}, &merchant)
-	return merchant, err
+	return merchant, c.checkSession(ctx, MerchantScreen, sessionToken, &merchant)
+}
+
+// CheckTeam hace lo mismo con el pase del equipo. Deja de servir en cuanto esa persona cierra sesión o pierde el permiso de cobrar.
+func (c *Client) CheckTeam(ctx context.Context, sessionToken string) (team Team, err error) {
+	return team, c.checkSession(ctx, TeamScreen, sessionToken, &team)
+}
+
+// CheckCustomer hace lo mismo con el pase de quien paga.
+func (c *Client) CheckCustomer(ctx context.Context, sessionToken string) (customer Customer, err error) {
+	return customer, c.checkSession(ctx, CustomerScreen, sessionToken, &customer)
+}
+
+func (c *Client) checkSession(ctx context.Context, screen Screen, sessionToken string, out any) error {
+	return c.post(ctx, "sessions", map[string]string{"session_token": sessionToken, "screen": string(screen)}, out)
 }
 
 func (c *Client) post(ctx context.Context, path string, in, out any) error {

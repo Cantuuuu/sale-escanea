@@ -4,9 +4,9 @@ Un módulo tiene hasta tres pantallas. Cada una la ve otra persona, se abre en o
 
 | Pantalla | La ve | Se abre en | Trae `install_id` | Su pase sirve para |
 |---|---|---|---|---|
-| [`customer`](#customer-quien-paga) | Quien paga | SALE, al escanear un QR | Sí | Proponer, con `screen: "customer"` |
-| [`team`](#team-el-equipo-del-comercio) | El equipo del comercio | SALE Cobros, al cobrar | Sí | Proponer, con `screen: "team"` |
-| [`merchant`](#merchant-el-dueño) | El dueño | SALE Negocio, en Módulos | No | Preguntar de quién es (`/sessions`) |
+| [`customer`](#customer-quien-paga) | Quien paga | SALE, al escanear un QR | Sí | Proponer y saber en qué QR está |
+| [`team`](#team-el-equipo-del-comercio) | El equipo del comercio | SALE Cobros, al cobrar | Sí | Proponer, y leer y guardar lo del equipo en ese QR |
+| [`merchant`](#merchant-el-dueño) | El dueño | SALE Negocio, en Módulos | No | Leer y cambiar todo lo de su instalación |
 
 SALE la abre dentro de un marco (`iframe`), en la dirección que dice tu ficha en `screens`:
 
@@ -14,10 +14,11 @@ SALE la abre dentro de un marco (`iframe`), en la dirección que dice tu ficha e
 https://ejemplo.mx/propina/?install_id=0198f2a0-…#PASE
 ```
 
-- El **pase** va después de `#` para que no llegue a los logs. Es una cadena opaca: mándala a tu servidor sin interpretarla, y de ahí a SALE.
+- El **pase** va después de `#` para que no llegue a los logs. Es una cadena opaca: mándala a tu servidor sin interpretarla, y de ahí a SALE. `ui/sale.js` lo lee y lo quita de la dirección; si tu pantalla se vuelve a cargar sola, ya no lo tiene.
 - `install_id` en la dirección **no prueba nada**: cualquiera lo puede cambiar. Úsalo para enseñar lo público y deja que SALE revise el pase.
-- **Un pase solo sirve en su pantalla.** SALE contesta `wrong_screen` al pase de `customer` o `team` en `/sessions`, al de `merchant` al proponer y, si la propuesta dice `screen`, al de cualquier otra pantalla. Sin `screen`, una propuesta acepta el pase de `customer` o el de `team`: por eso cada ruta propone diciendo la suya. `wrong_screen` es un error de tu módulo, no de la persona, y no se arregla volviendo a abrir la pantalla. Un pase vencido o inventado es `module_session_expired`.
-- Tu pantalla no recibe nada más de SALE: ni quién es la persona, ni su celular, ni en qué QR está. El QR llega después, en `point` del evento [`payment.paid`](events.md).
+- **Pregúntale a SALE de quién es el pase** en cada solicitud que lea o guarde algo: `POST /modules/v1/{module}/sessions` con el pase y la pantalla (`screen`). SALE lo revisa en ese momento y contesta `install_id` (usa ese, no el de la dirección), `screen`, `test_amount_cents` y, según la pantalla, `point` (el QR) y `member` (quien cobra). En el kit: `AsCustomer`, `AsTeam` y `AsMerchant`.
+- **Un pase solo sirve en su pantalla.** SALE contesta `wrong_screen` si no es de la pantalla que dices en `/sessions` o en la propuesta. En `/sessions`, sin `screen`, solo vale el de `merchant`; en una propuesta, sin `screen`, vale el de `customer` o el de `team`, así que di siempre cuál. `wrong_screen` es un error de tu módulo, no de la persona, y no se arregla volviendo a abrir la pantalla. Un pase vencido o inventado es `module_session_expired`.
+- SALE nunca te dice quién paga ni su celular. En qué QR se abrió la pantalla te lo dice `/sessions` (`point`), y en qué QR se pagó, `point` del evento [`payment.paid`](events.md).
 - El marco no da el micrófono ni la ubicación, y la cámara solo si la pides ([abajo](#cámara)). Un lector de códigos de barras USB o Bluetooth sirve siempre: escribe el código como un teclado en un campo de texto.
 - Todas se acomodan al ancho que les toque, de 320 a 1440 px. `ui/sale.css` del kit ya lo resuelve en una columna; `expectFits`, en `e2e/sale.ts`, revisa que nada se salga.
 
@@ -29,11 +30,12 @@ https://ejemplo.mx/propina/?install_id=0198f2a0-…#PASE
 
 **Qué puede su pase.**
 - Proponer en esa instalación y en ese QR: `POST /modules/v1/{module}/proposals` con `"screen": "customer"`. Hasta 30 cada 10 minutos por persona.
-- Nada más. No abre `/sessions` ni prueba nada antes de proponer: tu servidor no sabe de quién es hasta que SALE acepta la propuesta.
+- Decir dónde está: `/sessions` con `"screen": "customer"` contesta `install_id` y `point` (como "Mesa 4"). Nada de quien paga.
+- Nada más. Cualquiera que escanee el QR tiene uno: no lee ni cambia lo privado del comercio.
 
 **Mensajes.** `sale:ready`, `sale:proposal` y `sale:camera` (con `camera.customer`: SALE le pregunta a la persona).
 
-**Qué va aquí.** Lo que la persona elige antes de pagar: un menú, tallas, una propina, un cupón. Lee solo lo público de la instalación (precios, horarios) y calcula el total en tu servidor.
+**Qué va aquí.** Lo que la persona elige antes de pagar: un menú, tallas, una propina, un cupón. Lee lo público de la instalación (precios, horarios) y, con `point`, lo de esa mesa. Calcula el total en tu servidor.
 
 **Nunca.** Pedir celular, correo, tarjeta, contraseñas o datos del banco. Enseñar lo privado del comercio: ventas, pedidos de otros, ajustes. Dar precios libres o descuentos que solo el equipo puede dar. Poner un botón de pagar: SALE enseña el monto y manda el cobro.
 
@@ -51,14 +53,16 @@ https://ejemplo.mx/propina/?install_id=0198f2a0-…#PASE
 
 **Qué puede su pase.**
 - Proponer en esa instalación y en ese QR: `POST /modules/v1/{module}/proposals` con `"screen": "team"`. Hasta 120 cada 10 minutos por persona.
-- Nada más. No abre `/sessions`: **no puede leer nada privado**, como los pedidos o las ventas. Lo privado va en la pantalla `merchant`.
-- Lo que solo el equipo puede hacer (un descuento, un precio libre) lo confirma SALE al proponer con `"screen": "team"`: si el pase es de quien paga, contesta `wrong_screen`. Guarda el pedido solo después de que SALE acepte.
+- Leer y guardar lo que el equipo necesita en ese QR: `/sessions` con `"screen": "team"` contesta `install_id`, `point` y `member.id`. SALE lo revisa en cada solicitud: si esa persona cierra sesión, pierde el permiso de cobrar o deja de ver ese QR, deja de servir en ese momento.
+- `member.id` es siempre el mismo para esa persona en tu instalación y no dice quién es. **Guárdalo en todo lo que cree el equipo**, como una venta en efectivo o un pedido, para saber quién lo hizo.
+- Lo que solo el equipo puede hacer (un descuento, un precio libre) pide `"screen": "team"` en `/sessions` o en la propuesta: con el pase de quien paga, SALE contesta `wrong_screen`.
+- Cualquiera de caja tiene uno, y uno robado sirve hasta que esa sesión se cierre. Lo que solo el dueño debe ver o cambiar (precios, ajustes, reportes de todo el comercio) va en `merchant`.
 
 **Mensajes.** `sale:ready`, `sale:proposal` y `sale:camera` (con `camera.business`: SALE contesta de inmediato).
 
-**Qué va aquí.** Armar la cuenta rápido: un catálogo con cantidades, un campo para el lector de códigos de barras, lo que el cliente pide de palabra.
+**Qué va aquí.** Armar la cuenta rápido: un catálogo con cantidades, un campo para el lector de códigos de barras, lo que el cliente pide de palabra, los pedidos abiertos de esa mesa, una venta en efectivo.
 
-**Nunca.** Pedir el celular del cliente: SALE lo pide después, con su permiso. Enseñar lo privado del comercio. Poner un botón de cobrar: SALE enseña el monto y manda el cobro.
+**Nunca.** Pedir el celular del cliente: SALE lo pide después, con su permiso. Cambiar precios o ajustes, o enseñar lo de todo el comercio. Poner un botón de cobrar: SALE enseña el monto y manda el cobro.
 
 **Tamaño.** De un celular (320 a unos 400 px) a una tableta o computadora (hasta unos 1000 px). Arriba del marco SALE pone tu marca y el nombre del QR.
 
@@ -73,7 +77,7 @@ https://ejemplo.mx/propina/?install_id=0198f2a0-…#PASE
 **Qué llega.** Solo el pase del comercio después de `#`: **no trae `install_id`**. Dura hasta 12 horas, o hasta que el dueño cierra sesión o apaga tu módulo.
 
 **Qué puede su pase.**
-- Preguntar de quién es: `POST /modules/v1/{module}/sessions` contesta `install_id` y `test_amount_cents`. Pregúntalo en **cada** solicitud que lea o cambie algo, y usa solo ese `install_id`.
+- Preguntar de quién es: `/sessions` con `"screen": "merchant"`, o sin `screen`, contesta `install_id` y `test_amount_cents`. Pregúntalo en **cada** solicitud que lea o cambie algo, y usa solo ese `install_id`. Deja de servir cuando el dueño cierra sesión o apaga tu módulo.
 - No propone: con este pase SALE contesta `wrong_screen`.
 
 **Mensajes.** `sale:ready` y `sale:camera` (con `camera.business`: SALE contesta de inmediato). `sale:proposal` no hace nada.

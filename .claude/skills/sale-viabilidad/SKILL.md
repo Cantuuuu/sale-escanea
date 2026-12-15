@@ -20,11 +20,11 @@ Y una fila por cada pantalla que tendría, con lo que dice su tarjeta:
 
 | Pantalla | Qué enseña | Qué guarda | Con qué pase |
 |---|---|---|---|
-| Cliente (`customer`) | Solo lo público del comercio | Su pedido, cuando SALE acepta la propuesta | El de quien paga: solo propone, desde su pantalla |
-| Equipo (`team`) | Solo lo público del comercio | Lo mismo | El del equipo: solo propone, desde su pantalla. No lee nada privado |
-| Dueño (`merchant`) | Lo suyo: ajustes, pedidos, ventas | Sus ajustes | El del dueño: lee y cambia lo suyo, revisado en cada solicitud. No propone |
+| Cliente (`customer`) | Lo público del comercio y lo de su mesa | Su pedido, cuando SALE acepta la propuesta | El de quien paga: propone y sabe en qué QR está. Nunca quién es |
+| Equipo (`team`) | Lo público y lo de ese QR, como los pedidos de la mesa | Lo que crea, como una venta en efectivo, con quién la hizo (`member.id`) | El del equipo: propone, y lee y guarda lo de ese QR, revisado en cada solicitud. Nada de todo el comercio |
+| Dueño (`merchant`) | Todo lo suyo: ajustes, pedidos, ventas | Sus ajustes y precios | El del dueño: lee y cambia todo lo de su instalación, revisado en cada solicitud. No propone |
 
-Llena cada celda con lo de esta idea. Si algo cae en una pantalla que no puede hacerlo (el equipo viendo ventas, quien paga con un descuento del equipo), muévelo a la que sí y dilo.
+Llena cada celda con lo de esta idea. Si algo cae en una pantalla que no puede hacerlo (el equipo cambiando precios, quien paga con un descuento del equipo), muévelo a la que sí y dilo.
 
 Después, solo lo que aplique:
 
