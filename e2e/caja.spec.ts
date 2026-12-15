@@ -77,6 +77,10 @@ test("la caja aplica su descuento y cobra productos restringidos", async ({ page
   if (!folio) throw new Error("SALE no mostró el folio de caja.");
   await payAsTeam(page);
 
+  const reopenedCashier = await openTeamScreen(page, "escanea");
+  await expect(reopenedCashier.getByRole("button", { name: "Seguir con $0.00" })).toBeDisabled();
+  await expect(reopenedCashier.locator("#cart li")).toHaveCount(0);
+
   const updatedPanel = await openMerchantScreen(owner, "escanea");
   const saleCard = updatedPanel.locator("article", {
     has: updatedPanel.getByText(`Folio ${folio}`),

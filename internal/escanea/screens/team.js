@@ -3,6 +3,7 @@ import { attempt, call, pesos, propose, ready } from "./ui/sale.js";
 
 const installId = document.body.dataset.installId;
 const cartKey = `escanea:team-cart:${installId}`;
+const lastCartKey = `escanea:team-last-cart:${installId}`;
 const form = document.querySelector("#scan-form");
 const codeInput = document.querySelector("#code");
 const list = document.querySelector("#cart");
@@ -62,10 +63,8 @@ let discounts = [];
 let discountsLoaded = false;
 let selectedDiscount = 0;
 let stopCamera = () => {};
-let cartRevision = 0;
 let pendingReads = 0;
 let inputQueue = Promise.resolve();
-let restoringCart = cart.length > 0;
 
 function showProblem(message) {
   problem.textContent = message;
@@ -143,8 +142,7 @@ function renderCart() {
   discountOutput.textContent = `Descuento ${selectedDiscount}%: −${pesos(discount)}`;
   totalOutput.textContent = pesos(total);
   proposeButton.textContent = `Seguir con ${pesos(total)}`;
-  proposeButton.disabled =
-    cart.length === 0 || pendingReads > 0 || restoringCart || !discountsLoaded;
+  proposeButton.disabled = cart.length === 0 || pendingReads > 0 || !discountsLoaded;
 }
 
 async function quote(lines) {
@@ -189,11 +187,9 @@ async function processInput(value) {
   const input = parseInput(value);
   const result = await quote(input.lines);
   if (input.replace) {
-    cartRevision += 1;
     cart = result.lines;
     selectedDiscount = 0;
   } else if (result.lines.length > 0) {
-    cartRevision += 1;
     const incoming = result.lines[0];
     const existing = cart.find((line) => line.code === incoming.code);
     if (existing) {
@@ -269,23 +265,21 @@ async function loadDiscounts() {
   }
 }
 
-async function restoreCart() {
-  if (cart.length === 0) return;
-  const revision = cartRevision;
+async function clearPaidCart() {
+  const cartID = getSessionItem(lastCartKey);
+  if (!cartID) return;
   try {
-    const result = await quote(cart.map(({ code, qty }) => ({ code, qty })));
-    if (revision !== cartRevision) return;
-    cartRevision += 1;
-    cart = result.lines;
-    showUnknown(result.unknown);
-    saveCart();
-    renderCart();
-  } catch (error) {
-    showProblem(error.message);
-  } finally {
-    restoringCart = false;
-    renderCart();
+    const status = await call(
+      "GET",
+      `carts/${encodeURIComponent(cartID)}?install_id=${encodeURIComponent(installId)}`,
+    );
+    if (status.paid !== true) return;
+  } catch {
+    return;
   }
+  cart = [];
+  removeSessionItem(cartKey);
+  removeSessionItem(lastCartKey);
 }
 
 form.addEventListener("submit", (event) => {
@@ -303,7 +297,6 @@ list.addEventListener("click", (event) => {
   if (button.dataset.action === "plus" && line.qty < 99) line.qty += 1;
   if (button.dataset.action === "minus" && line.qty > 1) line.qty -= 1;
   if (button.dataset.action === "remove") cart = cart.filter((one) => one.code !== line.code);
-  cartRevision += 1;
   saveCart();
   renderCart();
 });
@@ -329,35 +322,19 @@ proposeButton.addEventListener("click", () =>
   attempt(async () => {
     closeCamera();
     await inputQueue;
-    const previousCart = cart;
-    const previousDiscount = selectedDiscount;
-    cartRevision += 1;
+    const cartID = crypto.randomUUID();
+    setSessionItem(lastCartKey, cartID);
     const order = {
-      cart_id: crypto.randomUUID(),
+      cart_id: cartID,
       lines: cart.map(({ code, qty }) => ({ code, qty })),
       discount_percent: selectedDiscount,
     };
-    removeSessionItem(cartKey);
-    cart = [];
-    selectedDiscount = 0;
-    renderDiscounts();
-    renderCart();
-    try {
-      await propose("team/proposals", order);
-    } catch (error) {
-      cart = previousCart;
-      selectedDiscount = previousDiscount;
-      cartRevision += 1;
-      saveCart();
-      renderDiscounts();
-      renderCart();
-      throw error;
-    }
+    await propose("team/proposals", order);
   }),
 );
 
 renderDiscounts();
+await clearPaidCart();
 renderCart();
 ready();
 void loadDiscounts();
-void restoreCart();
