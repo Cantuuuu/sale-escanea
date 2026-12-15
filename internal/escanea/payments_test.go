@@ -448,3 +448,41 @@ func TestRecordPaymentUsesEventTime(t *testing.T) {
 		t.Errorf("se guardó una hora inesperada para el evento")
 	}
 }
+
+func TestClosedOutsideMarksCartWithoutCountingAPayment(t *testing.T) {
+	m := newModule(t)
+	install := uuid.New()
+	stock := 5
+	m.addProduct(t, install, sampleCode, "Pan", 4550, &stock, false)
+	if _, err := m.store.Propose(t.Context(), sale.CustomerScreen, "pass", escanea.Order{
+		InstallID: install, Lines: []escanea.Line{{Code: sampleCode, Qty: 2}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cartID := m.core.Proposals()[0].Metadata["cart_id"]
+	receiver, err := sale.Receiver(m.db, slog.New(slog.DiscardHandler), "escanea", saletest.Secret, sale.Handlers{
+		escanea.PaymentClosedOutside: escanea.RecordClosedOutside,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := sale.Payment{InstallID: install, PaymentID: uuid.New(), PaidAt: time.Now().UTC(), Metadata: map[string]string{"cart_id": cartID}}
+	if status := saletest.SendEvent(t, receiver, "evt_closed", escanea.PaymentClosedOutside, closed); status != http.StatusNoContent {
+		t.Fatalf("evento: %d", status)
+	}
+
+	var closedAt, paidAt *time.Time
+	var gotStock, payments int
+	if err := m.db.QueryRow(t.Context(), `SELECT closed_outside_at, paid_at FROM carts WHERE id = $1`, cartID).Scan(&closedAt, &paidAt); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.db.QueryRow(t.Context(), `SELECT stock FROM products WHERE install_id = $1 AND code = $2`, install, sampleCode).Scan(&gotStock); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.db.QueryRow(t.Context(), `SELECT count(*) FROM payments`).Scan(&payments); err != nil {
+		t.Fatal(err)
+	}
+	if closedAt == nil || paidAt != nil || gotStock != 5 || payments != 0 {
+		t.Errorf("closed=%v paid=%v stock=%d payments=%d", closedAt, paidAt, gotStock, payments)
+	}
+}

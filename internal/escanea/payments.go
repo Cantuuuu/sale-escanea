@@ -60,6 +60,26 @@ func RecordPayment(ctx context.Context, tx pgx.Tx, paid sale.Payment) error {
 	return nil
 }
 
+// PaymentClosedOutside is the event of a charge the business closed as "paid outside SALE".
+// It lives here until kit/sale ships its own constant.
+const PaymentClosedOutside = "payment.closed_outside"
+
+// RecordClosedOutside marks the cart as closed outside SALE. It is never a payment: it does not
+// count in the totals or take stock, and an already paid or closed cart is left alone.
+func RecordClosedOutside(ctx context.Context, tx pgx.Tx, closed sale.Payment) error {
+	cartID, err := uuid.Parse(closed.Metadata["cart_id"])
+	if err != nil || cartID == uuid.Nil {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE carts SET closed_outside_at = $3
+		WHERE id = $1 AND install_id = $2 AND paid_at IS NULL AND closed_outside_at IS NULL`,
+		cartID, closed.InstallID, closed.PaidAt); err != nil {
+		return fmt.Errorf("mark cart closed outside SALE: %w", err)
+	}
+	return nil
+}
+
 func ForgetPayer(ctx context.Context, tx pgx.Tx, paid sale.Payment) error {
 	if paid.PayerRef == "" {
 		return nil
