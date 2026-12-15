@@ -43,7 +43,9 @@ test("el cliente arma su carrito, paga y el dueño ve la venta", async ({ page }
   }).toPass({ timeout: 15_000 });
 });
 
-test("el dueño puede cambiar el precio cuando las existencias quedaron negativas", async ({ page }) => {
+test("el dueño puede cambiar el precio cuando las existencias quedaron negativas", async ({
+  page,
+}) => {
   const owner = await page.context().newPage();
   let panel = await openMerchantScreen(owner, "escanea");
   await panel.getByLabel("Código de barras").fill(code);
