@@ -51,6 +51,7 @@ test("el resumen cuenta autocobro y pagos ajenos al módulo", async ({ page }) =
   await expect(panel.locator("#stats-share")).toContainText("Autocobro:");
   await expect(async () => {
     await owner.reload();
+    await expect(panel.locator("#stats-share")).toHaveText(/Autocobro: \d+% de tus cobros/);
     const text = await panel.locator("#stats-share").textContent();
     const share = Number(text?.match(/Autocobro: (\d+)%/)?.[1] ?? -1);
     expect(share).toBeGreaterThan(0);
