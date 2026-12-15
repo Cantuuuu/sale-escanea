@@ -20,9 +20,12 @@ export async function openCustomerScreen(page: Page, module: string) {
   const qr = await waitForModule(page, module);
   await page.goto(`/p/q/${qr}`);
   counter += 1;
-  const phone = `55${String(Date.now()).slice(-5)}${String(counter).padStart(3, "0")}`;
-  await page.getByLabel("Tu número de celular").fill(phone);
-  await page.getByRole("button", { name: "Continuar" }).click();
+  const phoneInput = page.getByLabel("Tu número de celular");
+  if (await phoneInput.isVisible()) {
+    const phone = `55${String(Date.now()).slice(-5)}${String(counter).padStart(3, "0")}`;
+    await phoneInput.fill(phone);
+    await page.getByRole("button", { name: "Continuar" }).click();
+  }
   return page.frameLocator("iframe");
 }
 

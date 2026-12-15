@@ -97,11 +97,12 @@ func TestNormalizeCode(t *testing.T) {
 func TestProposalCalculaConPreciosDelServidorYSumaRepetidos(t *testing.T) {
 	m := newModule(t)
 	install := uuid.New()
+	clientCartID := uuid.New()
 	stock := 10
 	m.addProduct(t, install, sampleCode, "Pan de molde", 4550, &stock, false)
 
-	body := fmt.Sprintf(`{"install_id":%q,"lines":[{"code":%q,"qty":1,"price_cents":1},{"code":%q,"qty":1,"price_cents":1}],"total_cents":1}`,
-		install, sampleCode, sampleCode)
+	body := fmt.Sprintf(`{"install_id":%q,"cart_id":%q,"lines":[{"code":%q,"qty":1,"price_cents":1},{"code":%q,"qty":1,"price_cents":1}],"total_cents":1}`,
+		install, clientCartID, sampleCode, sampleCode)
 	w := m.request(http.MethodPost, "/proposals", body, "pass")
 	if w.Code != http.StatusCreated {
 		t.Fatalf("propuesta: %d %s", w.Code, w.Body)
@@ -125,6 +126,9 @@ func TestProposalCalculaConPreciosDelServidorYSumaRepetidos(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cart_id: %v", err)
 	}
+	if cartID != clientCartID {
+		t.Fatalf("SALE recibió cart_id %s; el cliente envió %s", cartID, clientCartID)
+	}
 	var savedTotal int64
 	var savedName string
 	var savedPrice int64
@@ -137,6 +141,70 @@ func TestProposalCalculaConPreciosDelServidorYSumaRepetidos(t *testing.T) {
 	}
 	if savedTotal != 9100 || savedName != "Pan de molde" || savedPrice != 4550 || savedQty != 2 {
 		t.Errorf("carrito guardado: total=%d línea=%q/%d/%d", savedTotal, savedName, savedPrice, savedQty)
+	}
+}
+
+func TestProposalRejectsRepeatedCartIDWithoutCallingSALE(t *testing.T) {
+	m := newModule(t)
+	install := uuid.New()
+	clientCartID := uuid.New()
+	m.addProduct(t, install, sampleCode, "Pan de molde", 4550, nil, false)
+	body := jsonBody(t, map[string]any{
+		"install_id": install,
+		"cart_id":    clientCartID,
+		"lines":      []escanea.Line{{Code: sampleCode, Qty: 1}},
+	})
+
+	first := m.request(http.MethodPost, "/proposals", body, "pass")
+	if first.Code != http.StatusCreated {
+		t.Fatalf("primera propuesta: %d %s", first.Code, first.Body)
+	}
+	second := m.request(http.MethodPost, "/proposals", body, "pass")
+	if second.Code != http.StatusBadRequest || !strings.Contains(second.Body.String(), "Este carrito ya se envió. Vuelve a intentarlo.") {
+		t.Fatalf("carrito repetido: %d %s", second.Code, second.Body)
+	}
+	if got := len(m.core.Proposals()); got != 1 {
+		t.Errorf("SALE recibió %d propuestas; quería 1", got)
+	}
+}
+
+func TestCartStatusRouteIsScopedToInstall(t *testing.T) {
+	m := newModule(t)
+	install := uuid.New()
+	clientCartID := uuid.New()
+	m.addProduct(t, install, sampleCode, "Pan de molde", 4550, nil, false)
+	body := jsonBody(t, map[string]any{
+		"install_id": install,
+		"cart_id":    clientCartID,
+		"lines":      []escanea.Line{{Code: sampleCode, Qty: 1}},
+	})
+	if w := m.request(http.MethodPost, "/proposals", body, "pass"); w.Code != http.StatusCreated {
+		t.Fatalf("propuesta: %d %s", w.Code, w.Body)
+	}
+
+	statusPath := fmt.Sprintf("/carts/%s?install_id=%s", clientCartID, install)
+	w := m.request(http.MethodGet, statusPath, "", "")
+	var response map[string]bool
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &response) != nil || len(response) != 1 || response["paid"] {
+		t.Fatalf("estado sin pagar: %d %s", w.Code, w.Body)
+	}
+
+	otherInstallPath := fmt.Sprintf("/carts/%s?install_id=%s", clientCartID, uuid.New())
+	if w = m.request(http.MethodGet, otherInstallPath, "", ""); w.Code != http.StatusNotFound {
+		t.Fatalf("carrito desde otra tienda: %d %s", w.Code, w.Body)
+	}
+
+	receiver, err := sale.Receiver(m.db, slog.New(slog.DiscardHandler), "escanea", saletest.Secret, sale.Handlers{sale.PaymentPaid: escanea.MarkPaid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	paid := sale.Payment{InstallID: install, PaymentID: uuid.New(), Metadata: map[string]string{"cart_id": clientCartID.String()}}
+	if status := saletest.SendEvent(t, receiver, "evt_cart_status", sale.PaymentPaid, paid); status != http.StatusNoContent {
+		t.Fatalf("pago: %d", status)
+	}
+	w = m.request(http.MethodGet, statusPath, "", "")
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &response) != nil || len(response) != 1 || !response["paid"] {
+		t.Fatalf("estado pagado: %d %s", w.Code, w.Body)
 	}
 }
 

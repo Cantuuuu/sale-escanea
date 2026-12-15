@@ -47,6 +47,7 @@ type Line struct {
 
 type Order struct {
 	InstallID uuid.UUID `json:"install_id"`
+	CartID    uuid.UUID `json:"cart_id"`
 	Lines     []Line    `json:"lines"`
 }
 
@@ -111,11 +112,22 @@ func (s *Service) Propose(ctx context.Context, screen sale.Screen, pass string, 
 		return "", err
 	}
 
+	if order.CartID == uuid.Nil {
+		order.CartID = uuid.New()
+	}
+	var cartExists bool
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM carts WHERE id = $1)`, order.CartID).Scan(&cartExists); err != nil {
+		return "", fmt.Errorf("revisar carrito existente: %w", err)
+	}
+	if cartExists {
+		return "", invalid("Este carrito ya se envió. Vuelve a intentarlo.")
+	}
+
 	folio, err := nextFolio(ctx, s.db, order.InstallID)
 	if err != nil {
 		return "", err
 	}
-	cartID := uuid.New()
+	cartID := order.CartID
 	proposalID, err := s.sale.ProposeFrom(ctx, screen, sale.Proposal{
 		SessionToken: pass,
 		InstallID:    order.InstallID,

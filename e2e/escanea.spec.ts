@@ -28,6 +28,9 @@ test("el cliente arma su carrito, paga y el dueño ve la venta", async ({ page }
   if (!folio) throw new Error("La propuesta no mostró el folio esperado.");
   await pay(page);
 
+  const reopenedCustomer = await openCustomerScreen(page, "escanea");
+  await expect(reopenedCustomer.getByRole("button", { name: "Seguir con $0.00" })).toBeDisabled();
+
   await expect(async () => {
     await owner.reload();
     const ownerPanel = owner.frameLocator("iframe");

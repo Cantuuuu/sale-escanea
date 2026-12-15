@@ -36,6 +36,7 @@ func (s *optionalStock) UnmarshalJSON(data []byte) error {
 func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", s.showCustomer)
 	mux.HandleFunc("GET /products/{code}", s.showProduct)
+	mux.HandleFunc("GET /carts/{id}", s.showCart)
 	mux.HandleFunc("POST /proposals", s.proposeCustomer)
 	mux.HandleFunc("GET /panel", s.showPanel)
 	mux.HandleFunc("GET /panel/products", s.sale.AsMerchant(s.log, s.listProducts))
@@ -48,7 +49,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 func (s *Service) showCustomer(w http.ResponseWriter, r *http.Request) {
 	installID, err := sale.InstallID(r)
 	if err != nil {
-		http.NotFound(w, r)
+		sale.ReplyError(w, http.StatusNotFound, "No encontramos este carrito.")
 		return
 	}
 	var hasProducts bool
@@ -85,6 +86,31 @@ func (s *Service) showProduct(w http.ResponseWriter, r *http.Request) {
 	sale.Reply(w, http.StatusOK, map[string]any{
 		"code": p.Code, "name": p.Name, "price_cents": p.PriceCents, "restricted": p.Restricted,
 	})
+}
+
+func (s *Service) showCart(w http.ResponseWriter, r *http.Request) {
+	installID, err := sale.InstallID(r)
+	if err != nil {
+		sale.ReplyError(w, http.StatusNotFound, "No encontramos este carrito.")
+		return
+	}
+	cartID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		sale.ReplyError(w, http.StatusNotFound, "No encontramos este carrito.")
+		return
+	}
+	var paid bool
+	err = s.db.QueryRow(r.Context(), `
+		SELECT paid_at IS NOT NULL FROM carts WHERE id = $1 AND install_id = $2`, cartID, installID).Scan(&paid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		sale.ReplyError(w, http.StatusNotFound, "No encontramos este carrito.")
+		return
+	}
+	if err != nil {
+		s.fail(w, "consultar carrito", err)
+		return
+	}
+	sale.Reply(w, http.StatusOK, map[string]bool{"paid": paid})
 }
 
 func (s *Service) showPanel(w http.ResponseWriter, _ *http.Request) {

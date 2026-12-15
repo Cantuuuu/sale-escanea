@@ -2,6 +2,7 @@ import { attempt, call, pesos, propose, ready } from "./ui/sale.js";
 
 const installId = document.body.dataset.installId;
 const cartKey = `escanea:cart:${installId}`;
+const lastCartKey = `escanea:last-cart:${installId}`;
 const list = document.querySelector("#cart");
 const form = document.querySelector("#add-form");
 const codeInput = document.querySelector("#code");
@@ -19,6 +20,12 @@ function getSessionItem(key) {
 function setSessionItem(key, value) {
   try {
     sessionStorage.setItem(key, value);
+  } catch {}
+}
+
+function removeSessionItem(key) {
+  try {
+    sessionStorage.removeItem(key);
   } catch {}
 }
 
@@ -42,6 +49,24 @@ try {
 
 function saveCart() {
   setSessionItem(cartKey, JSON.stringify(cart));
+}
+
+async function clearPaidCart() {
+  const cartID = getSessionItem(lastCartKey);
+  if (!cartID) return;
+  try {
+    const status = await call(
+      "GET",
+      `carts/${encodeURIComponent(cartID)}?install_id=${encodeURIComponent(installId)}`,
+    );
+    if (status.paid !== true) return;
+  } catch {
+    return;
+  }
+  cart = [];
+  removeSessionItem(cartKey);
+  removeSessionItem(lastCartKey);
+  renderCart();
 }
 
 function renderCart() {
@@ -136,8 +161,16 @@ list.addEventListener("click", (event) => {
 });
 
 proposeButton.addEventListener("click", () =>
-  attempt(() => propose("proposals", { lines: cart.map(({ code, qty }) => ({ code, qty })) })),
+  attempt(() => {
+    const cartID = crypto.randomUUID();
+    setSessionItem(lastCartKey, cartID);
+    return propose("proposals", {
+      cart_id: cartID,
+      lines: cart.map(({ code, qty }) => ({ code, qty })),
+    });
+  }),
 );
 
 renderCart();
 ready();
+void clearPaidCart();
