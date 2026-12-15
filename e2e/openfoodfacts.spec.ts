@@ -1,4 +1,4 @@
-import { expect, type FrameLocator, test } from "@playwright/test";
+import { expect, type FrameLocator, type Locator, test } from "@playwright/test";
 import { openCustomerScreen, openMerchantScreen, openTeamScreen } from "./sale";
 
 const photoCode = "7501000111206";
@@ -9,6 +9,25 @@ async function removeProductIfPresent(panel: FrameLocator, code: string) {
   if ((await row.count()) === 0) return;
   await row.getByRole("button", { name: "Borrar" }).click();
   await expect(row).toHaveCount(0);
+}
+
+async function expectProductNameFits(line: Locator) {
+  const nameLines = await line.locator("strong").evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return range.getClientRects().length;
+  });
+  expect(nameLines).toBeLessThanOrEqual(2);
+  const controlsBelowName = await line.evaluate((item) => {
+    const info = item.querySelector(".line-info");
+    const controls = item.querySelector(".line-controls");
+    return (
+      info instanceof HTMLElement &&
+      controls instanceof HTMLElement &&
+      controls.getBoundingClientRect().top >= info.getBoundingClientRect().bottom
+    );
+  });
+  expect(controlsBelowName).toBe(true);
 }
 
 test("el comercio puede usar una foto de Open Food Facts en cliente y caja", async ({ page }) => {
@@ -42,6 +61,7 @@ test("el comercio puede usar una foto de Open Food Facts en cliente y caja", asy
     })
     .toBeGreaterThan(0);
 
+  await page.setViewportSize({ width: 390, height: 844 });
   const customer = await openCustomerScreen(page, "escanea");
   await customer.getByLabel("Código de barras").fill(photoCode);
   await customer.getByRole("button", { name: "Agregar", exact: true }).click();
@@ -58,8 +78,10 @@ test("el comercio puede usar una foto de Open Food Facts en cliente y caja", asy
     )
     .toBeGreaterThan(0);
   await expect(customer.locator(".photo-credit a")).toHaveCount(0);
+  await expectProductNameFits(customer.locator("#cart li"));
 
   const cashierPage = await page.context().newPage();
+  await cashierPage.setViewportSize({ width: 390, height: 844 });
   const team = await openTeamScreen(cashierPage, "escanea");
   await team.getByLabel("Código de barras o QR del carrito").fill(photoCode);
   await team.getByLabel("Código de barras o QR del carrito").press("Enter");
@@ -77,6 +99,7 @@ test("el comercio puede usar una foto de Open Food Facts en cliente y caja", asy
       },
     )
     .toBeGreaterThan(0);
+  await expectProductNameFits(team.locator("#cart li"));
 });
 
 test("el comercio puede dar de alta manualmente un código que Open Food Facts no conoce", async ({

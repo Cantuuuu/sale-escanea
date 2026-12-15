@@ -97,6 +97,7 @@ function renderCart() {
       info.append(image);
     }
     const details = document.createElement("div");
+    details.className = "line-details";
     const name = document.createElement("strong");
     name.textContent = line.name;
     const price = document.createElement("p");
