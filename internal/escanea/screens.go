@@ -35,14 +35,20 @@ func (s *optionalStock) UnmarshalJSON(data []byte) error {
 
 func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", s.showCustomer)
+	mux.HandleFunc("GET /team", s.showTeam)
 	mux.HandleFunc("GET /products/{code}", s.showProduct)
 	mux.HandleFunc("GET /carts/{id}", s.showCart)
 	mux.HandleFunc("POST /proposals", s.proposeCustomer)
+	mux.HandleFunc("POST /team/proposals", s.proposeTeam)
+	mux.HandleFunc("POST /team/quote", s.quoteTeam)
+	mux.HandleFunc("GET /team/discounts", s.listTeamDiscounts)
 	mux.HandleFunc("GET /panel", s.showPanel)
 	mux.HandleFunc("GET /panel/products", s.sale.AsMerchant(s.log, s.listProducts))
 	mux.HandleFunc("PUT /panel/products/{code}", s.sale.AsMerchant(s.log, s.saveProduct))
 	mux.HandleFunc("DELETE /panel/products/{code}", s.sale.AsMerchant(s.log, s.deleteProduct))
 	mux.HandleFunc("GET /panel/sales", s.sale.AsMerchant(s.log, s.listSales))
+	mux.HandleFunc("GET /panel/settings", s.sale.AsMerchant(s.log, s.getPanelSettings))
+	mux.HandleFunc("PUT /panel/settings", s.sale.AsMerchant(s.log, s.savePanelSettings))
 	mux.HandleFunc("GET /vendor/{file}", serveVendorFile)
 	mux.HandleFunc("GET /{script}", serveScreenFile)
 }
@@ -59,6 +65,23 @@ func (s *Service) showCustomer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sale.Render(w, s.log, pages, "customer.html", s.origins.Customer, map[string]any{
+		"HasProducts": hasProducts,
+		"InstallID":   installID,
+	})
+}
+
+func (s *Service) showTeam(w http.ResponseWriter, r *http.Request) {
+	installID, err := sale.InstallID(r)
+	if err != nil || installID == uuid.Nil {
+		http.NotFound(w, r)
+		return
+	}
+	var hasProducts bool
+	if err := s.db.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM products WHERE install_id = $1)`, installID).Scan(&hasProducts); err != nil {
+		s.fail(w, "abrir pantalla de caja", err)
+		return
+	}
+	sale.Render(w, s.log, pages, "team.html", s.origins.Team, map[string]any{
 		"HasProducts": hasProducts,
 		"InstallID":   installID,
 	})
@@ -119,17 +142,71 @@ func (s *Service) showPanel(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Service) proposeCustomer(w http.ResponseWriter, r *http.Request) {
+	s.propose(w, r, sale.CustomerScreen)
+}
+
+func (s *Service) proposeTeam(w http.ResponseWriter, r *http.Request) {
+	s.propose(w, r, sale.TeamScreen)
+}
+
+func (s *Service) propose(w http.ResponseWriter, r *http.Request, screen sale.Screen) {
 	var order Order
 	if !sale.ReadJSON(w, r, &order) {
 		return
 	}
-	proposalID, err := s.Propose(r.Context(), sale.CustomerScreen, sale.Pass(r), order)
-	var validation *ValidationError
-	if errors.As(err, &validation) {
-		sale.ReplyError(w, http.StatusBadRequest, validation.Message)
+	proposalID, err := s.Propose(r.Context(), screen, sale.Pass(r), order)
+	if s.replyValidation(w, err) {
 		return
 	}
 	sale.ReplyProposal(w, s.log, proposalID, err)
+}
+
+func (s *Service) quoteTeam(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		InstallID uuid.UUID `json:"install_id"`
+		Lines     []Line    `json:"lines"`
+	}
+	if !sale.ReadJSON(w, r, &input) {
+		return
+	}
+	prepared, err := s.prepareLines(r.Context(), input.InstallID, input.Lines)
+	if s.replyValidation(w, err) {
+		return
+	}
+	if err != nil {
+		s.fail(w, "cotizar carrito de caja", err)
+		return
+	}
+	type quoteLine struct {
+		Code       string `json:"code"`
+		Name       string `json:"name"`
+		UnitCents  int64  `json:"unit_cents"`
+		Qty        int    `json:"qty"`
+		Restricted bool   `json:"restricted"`
+	}
+	lines := make([]quoteLine, 0, len(prepared.Lines))
+	for _, line := range prepared.Lines {
+		lines = append(lines, quoteLine{
+			Code: line.Code, Name: line.Name, UnitCents: line.UnitCents, Qty: line.Qty, Restricted: line.Restricted,
+		})
+	}
+	sale.Reply(w, http.StatusOK, map[string]any{
+		"lines": lines, "subtotal_cents": prepared.SubtotalCents, "unknown": prepared.Unknown,
+	})
+}
+
+func (s *Service) listTeamDiscounts(w http.ResponseWriter, r *http.Request) {
+	installID, err := sale.InstallID(r)
+	if err != nil || installID == uuid.Nil {
+		sale.ReplyError(w, http.StatusBadRequest, "No pudimos identificar esta tienda.")
+		return
+	}
+	discounts, err := s.readTeamDiscounts(r.Context(), installID)
+	if err != nil {
+		s.fail(w, "leer descuentos de caja", err)
+		return
+	}
+	sale.Reply(w, http.StatusOK, map[string]any{"team_discounts": discounts})
 }
 
 func (s *Service) listProducts(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {
@@ -187,6 +264,44 @@ func (s *Service) saveProduct(w http.ResponseWriter, r *http.Request, merchant s
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *Service) getPanelSettings(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {
+	discounts, err := s.readTeamDiscounts(r.Context(), merchant.InstallID)
+	if err != nil {
+		s.fail(w, "leer ajustes de caja", err)
+		return
+	}
+	sale.Reply(w, http.StatusOK, map[string]any{"team_discounts": discounts})
+}
+
+func (s *Service) savePanelSettings(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {
+	var input struct {
+		TeamDiscounts []int `json:"team_discounts"`
+	}
+	if !sale.ReadJSON(w, r, &input) {
+		return
+	}
+	if input.TeamDiscounts == nil {
+		sale.ReplyError(w, http.StatusBadRequest, "Elige hasta 4 descuentos.")
+		return
+	}
+	if err := validateTeamDiscounts(input.TeamDiscounts); s.replyValidation(w, err) {
+		return
+	}
+	discounts := make([]int32, len(input.TeamDiscounts))
+	for i, value := range input.TeamDiscounts {
+		discounts[i] = int32(value)
+	}
+	_, err := s.db.Exec(r.Context(), `
+		INSERT INTO settings (install_id, team_discounts) VALUES ($1, $2)
+		ON CONFLICT (install_id) DO UPDATE SET team_discounts = excluded.team_discounts`,
+		merchant.InstallID, discounts)
+	if err != nil {
+		s.fail(w, "guardar ajustes de caja", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Service) deleteProduct(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {
 	code, err := NormalizeCode(r.PathValue("code"))
 	if err != nil {
@@ -203,13 +318,13 @@ func (s *Service) deleteProduct(w http.ResponseWriter, r *http.Request, merchant
 func (s *Service) listSales(w http.ResponseWriter, r *http.Request, merchant sale.Merchant) {
 	rows, err := s.db.Query(r.Context(), `
 		WITH recent AS (
-			SELECT id, folio, total_cents, paid_at, point_name
+			SELECT id, folio, screen, subtotal_cents, discount_percent, total_cents, paid_at, point_name
 			FROM carts
 			WHERE install_id = $1 AND paid_at IS NOT NULL
 			ORDER BY paid_at DESC
 			LIMIT 50
 		)
-		SELECT c.id, c.folio, c.total_cents, c.paid_at, c.point_name,
+		SELECT c.id, c.folio, c.screen, c.subtotal_cents, c.discount_percent, c.total_cents, c.paid_at, c.point_name,
 			l.code, l.name, l.unit_cents, l.qty
 		FROM recent c
 		JOIN cart_lines l ON l.cart_id = c.id AND l.install_id = $1
@@ -227,12 +342,15 @@ func (s *Service) listSales(w http.ResponseWriter, r *http.Request, merchant sal
 		Qty       int    `json:"qty"`
 	}
 	type saleRecord struct {
-		ID         uuid.UUID  `json:"id"`
-		Folio      string     `json:"folio"`
-		TotalCents int64      `json:"total_cents"`
-		PaidAt     time.Time  `json:"paid_at"`
-		PointName  string     `json:"point_name"`
-		Lines      []saleLine `json:"lines"`
+		ID              uuid.UUID  `json:"id"`
+		Folio           string     `json:"folio"`
+		Screen          string     `json:"screen"`
+		SubtotalCents   int64      `json:"subtotal_cents"`
+		DiscountPercent int        `json:"discount_percent"`
+		TotalCents      int64      `json:"total_cents"`
+		PaidAt          time.Time  `json:"paid_at"`
+		PointName       string     `json:"point_name"`
+		Lines           []saleLine `json:"lines"`
 	}
 	sales := make([]saleRecord, 0, 50)
 	var currentID uuid.UUID
@@ -241,7 +359,8 @@ func (s *Service) listSales(w http.ResponseWriter, r *http.Request, merchant sal
 		var record saleRecord
 		var pointName pgtype.Text
 		var line saleLine
-		if err := rows.Scan(&id, &record.Folio, &record.TotalCents, &record.PaidAt, &pointName,
+		if err := rows.Scan(&id, &record.Folio, &record.Screen, &record.SubtotalCents, &record.DiscountPercent,
+			&record.TotalCents, &record.PaidAt, &pointName,
 			&line.Code, &line.Name, &line.UnitCents, &line.Qty); err != nil {
 			s.fail(w, "leer ventas", err)
 			return
@@ -304,7 +423,7 @@ func (s *Service) readProducts(r *http.Request, installID uuid.UUID) ([]product,
 
 func serveScreenFile(w http.ResponseWriter, r *http.Request) {
 	switch r.PathValue("script") {
-	case "customer.js", "customer.css", "panel.js", "panel.css", "scanner.js":
+	case "customer.js", "customer.css", "panel.js", "panel.css", "team.js", "team.css", "scanner.js":
 		http.ServeFileFS(w, r, files, "screens/"+r.PathValue("script"))
 	default:
 		http.NotFound(w, r)
@@ -317,6 +436,15 @@ func serveVendorFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.ServeFileFS(w, r, files, "screens/vendor/"+r.PathValue("file"))
+}
+
+func (s *Service) replyValidation(w http.ResponseWriter, err error) bool {
+	var validation *ValidationError
+	if !errors.As(err, &validation) {
+		return false
+	}
+	sale.ReplyError(w, http.StatusBadRequest, validation.Message)
+	return true
 }
 
 func (s *Service) fail(w http.ResponseWriter, action string, err error) {

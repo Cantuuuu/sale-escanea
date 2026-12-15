@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es-MX">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Arma la cuenta</title>
+    <link rel="stylesheet" href="ui/sale.css" />
+    <link rel="stylesheet" href="team.css" />
+    {{if .HasProducts}}
+      <script src="vendor/zxing-0.21.3.min.js"></script>
+      <script type="module" src="team.js"></script>
+    {{end}}
+  </head>
+  <body class="team" data-sale-origin="{{.SaleOrigin}}" data-install-id="{{.InstallID}}">
+    {{if .HasProducts}}
+      <h1>Arma la cuenta</h1>
+      <form id="scan-form">
+        <label for="code">Código de barras o QR del carrito</label>
+        <div class="barcode-field">
+          <input id="code" name="code" autocomplete="off" autocapitalize="off" maxlength="1200" required autofocus />
+          <button id="scan-camera" type="button">Escanear</button>
+        </div>
+      </form>
+      <section id="camera-controls" class="camera-controls" hidden>
+        <video id="camera-view" aria-label="Vista de la cámara" playsinline muted></video>
+        <button id="close-camera" type="button">Cerrar cámara</button>
+      </section>
+      <p id="problem" class="problem" role="alert" hidden></p>
+      <section class="cart-section">
+        <p id="empty-cart" class="muted">Escanea un producto para empezar.</p>
+        <ol id="cart" class="cart" aria-live="polite"></ol>
+      </section>
+      <section class="card totals">
+        <p>Subtotal <span id="subtotal">$0.00</span></p>
+        <div>
+          <h2>Descuento de caja</h2>
+          <div id="discounts" class="discount-chips" role="group" aria-label="Descuentos de caja"></div>
+        </div>
+        <p id="discount-total" hidden></p>
+        <p class="muted">Total guía</p>
+        <h2 id="total">$0.00</h2>
+      </section>
+      <button id="propose" class="primary" type="button" disabled>Seguir con $0.00</button>
+    {{else}}
+      <p>Esta tienda todavía no tiene productos. Dalos de alta en el panel.</p>
+    {{end}}
+  </body>
+</html>

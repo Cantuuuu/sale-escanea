@@ -10,6 +10,9 @@ const form = document.querySelector("#add-form");
 const codeInput = document.querySelector("#code");
 const total = document.querySelector("#total");
 const proposeButton = document.querySelector("#propose");
+const passButton = document.querySelector("#pass-to-team");
+const qrSection = document.querySelector("#cart-qr-section");
+const qrHolder = document.querySelector("#cart-qr-holder");
 const cameraButton = document.querySelector("#scan-camera");
 const cameraControls = document.querySelector("#camera-controls");
 const video = document.querySelector("#camera-view");
@@ -109,6 +112,24 @@ function renderCart() {
   total.textContent = pesos(totalCents);
   proposeButton.textContent = `Seguir con ${pesos(totalCents)}`;
   proposeButton.disabled = cart.length === 0;
+  passButton.disabled = cart.length === 0;
+  if (cart.length === 0) qrSection.hidden = true;
+  if (!qrSection.hidden) renderCartQR();
+}
+
+function renderCartQR() {
+  const payload = `ESC1:${cart.map(({ code, qty }) => `${code}*${qty}`).join(",")}`;
+  const svg = new ZXing.BrowserQRCodeSvgWriter().write(
+    payload,
+    240,
+    240,
+    new Map([[ZXing.EncodeHintType.ERROR_CORRECTION, "M"]]),
+  );
+  svg.id = "cart-qr";
+  svg.dataset.payload = payload;
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "QR del carrito para la caja");
+  qrHolder.replaceChildren(svg);
 }
 
 function quantityButton(label, action, accessibleName, disabled = false) {
@@ -144,6 +165,7 @@ async function addCode(value, { focusInput = true } = {}) {
       qty: 1,
     });
   }
+  qrSection.hidden = true;
   saveCart();
   renderCart();
   codeInput.value = "";
@@ -217,6 +239,13 @@ cameraButton.addEventListener("click", async () => {
 });
 
 document.querySelector("#close-camera").addEventListener("click", closeCamera);
+passButton.addEventListener("click", () => {
+  renderCartQR();
+  qrSection.hidden = false;
+});
+document.querySelector("#hide-cart-qr").addEventListener("click", () => {
+  qrSection.hidden = true;
+});
 
 list.addEventListener("click", (event) => {
   if (!(event.target instanceof Element)) return;
@@ -228,6 +257,7 @@ list.addEventListener("click", (event) => {
   if (button.dataset.action === "plus" && line.qty < 99) line.qty += 1;
   if (button.dataset.action === "minus" && line.qty > 1) line.qty -= 1;
   if (button.dataset.action === "remove") cart = cart.filter((one) => one.code !== line.code);
+  qrSection.hidden = true;
   saveCart();
   renderCart();
 });

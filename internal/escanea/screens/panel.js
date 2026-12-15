@@ -4,6 +4,8 @@ import { attempt, call, pesos, ready, toCents } from "./ui/sale.js";
 const form = document.querySelector("#product-form");
 const productsBody = document.querySelector("#products");
 const salesList = document.querySelector("#sales");
+const settingsForm = document.querySelector("#settings-form");
+const teamDiscountsInput = document.querySelector("#team-discounts");
 const testAmount = document.querySelector("#test-amount");
 const retry = document.querySelector("#retry");
 const codeInput = document.querySelector("#code");
@@ -120,11 +122,16 @@ function renderSales(sales) {
     const article = document.createElement("article");
     article.className = "card";
     article.append(element("h3", `Folio ${sale.folio}`));
+    article.append(element("p", sale.screen === "team" ? "Caja" : "Cliente"));
     const lines = document.createElement("ul");
     for (const line of sale.lines) {
       lines.append(element("li", `${line.qty} × ${line.name} · ${pesos(line.unit_cents)}`));
     }
     article.append(lines);
+    if (sale.discount_percent > 0) {
+      article.append(element("p", `Descuento ${sale.discount_percent}%`));
+      article.append(element("p", `Subtotal ${pesos(sale.subtotal_cents)}`));
+    }
     article.append(element("p", `Total: ${pesos(sale.total_cents)}`));
     article.append(element("p", `QR: ${sale.point_name || "Sin nombre"}`));
     const paidAt = element("time", new Date(sale.paid_at).toLocaleString("es-MX"));
@@ -135,6 +142,8 @@ function renderSales(sales) {
 }
 
 async function refresh() {
+  const settings = await call("GET", "panel/settings");
+  teamDiscountsInput.value = settings.team_discounts.join(", ");
   const catalog = await call("GET", "panel/products");
   products = catalog.products;
   renderProducts();
@@ -176,6 +185,23 @@ form.addEventListener("submit", (event) => {
     if (stockChanged) product.stock = stock;
     await call("PUT", `panel/products/${encodeURIComponent(codeInput.value.trim())}`, product);
     resetForm();
+    await load();
+  });
+});
+
+settingsForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void attempt(async () => {
+    const value = teamDiscountsInput.value.trim();
+    const discounts = value === "" ? [] : value.split(",").map((part) => Number(part.trim()));
+    if (
+      discounts.length > 4 ||
+      discounts.some((percent) => !Number.isInteger(percent) || percent < 1 || percent > 50) ||
+      discounts.some((percent, index) => index > 0 && discounts[index - 1] >= percent)
+    ) {
+      throw new Error("Usa hasta 4 porcentajes, de 1 a 50, en orden ascendente y sin repetir.");
+    }
+    await call("PUT", "panel/settings", { team_discounts: discounts });
     await load();
   });
 });

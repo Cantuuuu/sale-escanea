@@ -40,3 +40,17 @@ body.customer {
   min-height: 40px;
   padding-inline: 10px;
 }
+.cart-qr {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+.cart-qr[hidden] {
+  display: none;
+}
+#cart-qr {
+  display: block;
+  width: 240px;
+  max-width: 100%;
+  height: auto;
+}

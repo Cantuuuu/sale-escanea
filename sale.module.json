@@ -19,12 +19,13 @@
     "autoservicio"
   ],
   "business_types": ["retail"],
-  "screens": { "customer": "/", "merchant": "/panel" },
-  "camera": { "business": "leer códigos de barras", "customer": "leer códigos de barras" },
+  "screens": { "customer": "/", "merchant": "/panel", "team": "/team" },
+  "camera": { "business": "leer códigos de barras y QR", "customer": "leer códigos de barras" },
   "events": { "path": "/events" },
   "stores": [
     "Catálogo de cada comercio: códigos, nombres, precios y existencias",
-    "Cada carrito pagado: productos, total, folio y QR donde se cobró, sin datos de quien pagó"
+    "Descuentos disponibles en caja de cada comercio",
+    "Cada carrito pagado: productos, subtotal, descuento, total, folio y QR donde se cobró, sin datos de quien pagó"
   ],
   "external_services": []
 }

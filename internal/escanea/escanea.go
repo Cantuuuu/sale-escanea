@@ -46,16 +46,27 @@ type Line struct {
 }
 
 type Order struct {
-	InstallID uuid.UUID `json:"install_id"`
-	CartID    uuid.UUID `json:"cart_id"`
-	Lines     []Line    `json:"lines"`
+	InstallID       uuid.UUID `json:"install_id"`
+	CartID          uuid.UUID `json:"cart_id"`
+	Lines           []Line    `json:"lines"`
+	DiscountPercent int       `json:"discount_percent"`
 }
 
 type cartLine struct {
-	Code      string
-	Name      string
-	UnitCents int64
-	Qty       int
+	Code       string
+	Name       string
+	UnitCents  int64
+	Qty        int
+	Restricted bool
+}
+
+type preparedOrder struct {
+	Lines           []cartLine
+	Unknown         []string
+	SubtotalCents   int64
+	DiscountPercent int
+	TotalCents      int64
+	ItemCount       int
 }
 
 type product struct {
@@ -110,7 +121,7 @@ func hasGS1CheckDigit(code string) bool {
 }
 
 func (s *Service) Propose(ctx context.Context, screen sale.Screen, pass string, order Order) (string, error) {
-	lines, subtotal, itemCount, err := s.prepareOrder(ctx, screen, order)
+	prepared, err := s.prepareOrder(ctx, screen, order)
 	if err != nil {
 		return "", err
 	}
@@ -134,8 +145,8 @@ func (s *Service) Propose(ctx context.Context, screen sale.Screen, pass string, 
 	proposalID, err := s.sale.ProposeFrom(ctx, screen, sale.Proposal{
 		SessionToken: pass,
 		InstallID:    order.InstallID,
-		AmountCents:  subtotal,
-		Concept:      fmt.Sprintf("Escanea %s · %d art.", folio, itemCount),
+		AmountCents:  prepared.TotalCents,
+		Concept:      proposalConcept(folio, prepared.ItemCount, order.DiscountPercent),
 		Metadata:     map[string]string{"cart_id": cartID.String()},
 	})
 	if err != nil {
@@ -143,12 +154,13 @@ func (s *Service) Propose(ctx context.Context, screen sale.Screen, pass string, 
 	}
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO carts (id, install_id, folio, screen, subtotal_cents, total_cents)
-			VALUES ($1, $2, $3, $4, $5, $5)`, cartID, order.InstallID, folio, screen, subtotal)
+			INSERT INTO carts (id, install_id, folio, screen, subtotal_cents, discount_percent, total_cents)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			cartID, order.InstallID, folio, screen, prepared.SubtotalCents, prepared.DiscountPercent, prepared.TotalCents)
 		if err != nil {
 			return fmt.Errorf("guardar carrito: %w", err)
 		}
-		for _, line := range lines {
+		for _, line := range prepared.Lines {
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO cart_lines (cart_id, install_id, code, name, unit_cents, qty)
 				VALUES ($1, $2, $3, $4, $5, $6)`, cartID, order.InstallID, line.Code, line.Name, line.UnitCents, line.Qty); err != nil {
@@ -160,64 +172,157 @@ func (s *Service) Propose(ctx context.Context, screen sale.Screen, pass string, 
 	return proposalID, err
 }
 
-func (s *Service) prepareOrder(ctx context.Context, screen sale.Screen, order Order) ([]cartLine, int64, int, error) {
+func (s *Service) prepareOrder(ctx context.Context, screen sale.Screen, order Order) (preparedOrder, error) {
 	if screen != sale.CustomerScreen && screen != sale.TeamScreen {
-		return nil, 0, 0, errors.New("pantalla de propuesta no válida")
+		return preparedOrder{}, errors.New("pantalla de propuesta no válida")
 	}
 	if order.InstallID == uuid.Nil {
-		return nil, 0, 0, invalid("No pudimos identificar esta tienda.")
+		return preparedOrder{}, invalid("No pudimos identificar esta tienda.")
 	}
-	if len(order.Lines) < 1 || len(order.Lines) > 50 {
-		return nil, 0, 0, invalid("Agrega de 1 a 50 productos.")
+	if screen == sale.CustomerScreen && order.DiscountPercent != 0 {
+		return preparedOrder{}, invalid("Los descuentos solo los da la caja.")
 	}
 
-	quantities := make(map[string]int, len(order.Lines))
-	codes := make([]string, 0, len(order.Lines))
-	for _, line := range order.Lines {
+	prepared, err := s.prepareLines(ctx, order.InstallID, order.Lines)
+	if err != nil {
+		return preparedOrder{}, err
+	}
+	if len(prepared.Unknown) > 0 {
+		return preparedOrder{}, invalid(fmt.Sprintf("No encontramos el código %s. Pásalo en caja.", prepared.Unknown[0]))
+	}
+	if screen == sale.TeamScreen && order.DiscountPercent != 0 {
+		if order.DiscountPercent < 1 || order.DiscountPercent > 50 {
+			return preparedOrder{}, invalid("Ese descuento no está disponible.")
+		}
+		discounts, err := s.readTeamDiscounts(ctx, order.InstallID)
+		if err != nil {
+			return preparedOrder{}, err
+		}
+		available := false
+		for _, discount := range discounts {
+			if discount == order.DiscountPercent {
+				available = true
+				break
+			}
+		}
+		if !available {
+			return preparedOrder{}, invalid("Ese descuento no está disponible.")
+		}
+	}
+	for _, line := range prepared.Lines {
+		if screen == sale.CustomerScreen && line.Restricted {
+			return preparedOrder{}, invalid(fmt.Sprintf("%s se paga en caja.", line.Name))
+		}
+	}
+	prepared.DiscountPercent = order.DiscountPercent
+	discount := discountFor(prepared.SubtotalCents, order.DiscountPercent)
+	if discount >= prepared.SubtotalCents {
+		discount = prepared.SubtotalCents - 1
+	}
+	prepared.TotalCents = prepared.SubtotalCents - discount
+	return prepared, nil
+}
+
+func (s *Service) prepareLines(ctx context.Context, installID uuid.UUID, rawLines []Line) (preparedOrder, error) {
+	if installID == uuid.Nil {
+		return preparedOrder{}, invalid("No pudimos identificar esta tienda.")
+	}
+	if len(rawLines) < 1 || len(rawLines) > 50 {
+		return preparedOrder{}, invalid("Agrega de 1 a 50 productos.")
+	}
+
+	quantities := make(map[string]int, len(rawLines))
+	codes := make([]string, 0, len(rawLines))
+	for _, line := range rawLines {
 		code, err := NormalizeCode(line.Code)
 		if err != nil {
-			return nil, 0, 0, invalid("El código de barras no es válido.")
+			return preparedOrder{}, invalid("El código de barras no es válido.")
 		}
 		if line.Qty < 1 || line.Qty > 99 {
-			return nil, 0, 0, invalid("La cantidad debe ser de 1 a 99.")
+			return preparedOrder{}, invalid("La cantidad debe ser de 1 a 99.")
 		}
 		if _, exists := quantities[code]; !exists {
 			codes = append(codes, code)
 		}
 		quantities[code] += line.Qty
 		if quantities[code] > 99 {
-			return nil, 0, 0, invalid("La cantidad de cada producto no puede pasar de 99.")
+			return preparedOrder{}, invalid("La cantidad de cada producto no puede pasar de 99.")
 		}
 	}
 
-	products, err := s.findProducts(ctx, order.InstallID, codes)
+	products, err := s.findProducts(ctx, installID, codes)
 	if err != nil {
-		return nil, 0, 0, err
+		return preparedOrder{}, err
 	}
-	lines := make([]cartLine, 0, len(codes))
-	var subtotal int64
-	itemCount := 0
+	prepared := preparedOrder{
+		Lines:   make([]cartLine, 0, len(codes)),
+		Unknown: make([]string, 0),
+	}
 	for _, code := range codes {
 		p, ok := products[code]
 		if !ok {
-			return nil, 0, 0, invalid(fmt.Sprintf("No encontramos el código %s. Pásalo en caja.", code))
-		}
-		if screen == sale.CustomerScreen && p.Restricted {
-			return nil, 0, 0, invalid(fmt.Sprintf("%s se paga en caja.", p.Name))
+			prepared.Unknown = append(prepared.Unknown, code)
+			continue
 		}
 		qty := quantities[code]
 		if p.PriceCents > math.MaxInt64/int64(qty) {
-			return nil, 0, 0, invalid("El total de este pedido es demasiado alto.")
+			return preparedOrder{}, invalid("El total de este pedido es demasiado alto.")
 		}
 		lineTotal := p.PriceCents * int64(qty)
-		if subtotal > math.MaxInt64-lineTotal {
-			return nil, 0, 0, invalid("El total de este pedido es demasiado alto.")
+		if prepared.SubtotalCents > math.MaxInt64-lineTotal {
+			return preparedOrder{}, invalid("El total de este pedido es demasiado alto.")
 		}
-		subtotal += lineTotal
-		itemCount += qty
-		lines = append(lines, cartLine{Code: code, Name: p.Name, UnitCents: p.PriceCents, Qty: qty})
+		prepared.SubtotalCents += lineTotal
+		prepared.ItemCount += qty
+		prepared.Lines = append(prepared.Lines, cartLine{
+			Code: code, Name: p.Name, UnitCents: p.PriceCents, Qty: qty, Restricted: p.Restricted,
+		})
 	}
-	return lines, subtotal, itemCount, nil
+	return prepared, nil
+}
+
+func (s *Service) readTeamDiscounts(ctx context.Context, installID uuid.UUID) ([]int, error) {
+	var stored []int32
+	err := s.db.QueryRow(ctx, `SELECT team_discounts FROM settings WHERE install_id = $1`, installID).Scan(&stored)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return []int{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("leer descuentos de caja: %w", err)
+	}
+	discounts := make([]int, len(stored))
+	for i, value := range stored {
+		discounts[i] = int(value)
+	}
+	return discounts, nil
+}
+
+func validateTeamDiscounts(discounts []int) error {
+	if len(discounts) > 4 {
+		return invalid("Guarda hasta 4 descuentos.")
+	}
+	for i, discount := range discounts {
+		if discount < 1 || discount > 50 {
+			return invalid("Cada descuento debe ser de 1 a 50%.")
+		}
+		if i > 0 && discounts[i-1] >= discount {
+			return invalid("Los descuentos deben ir en orden ascendente y no repetirse.")
+		}
+	}
+	return nil
+}
+
+func discountFor(subtotal int64, percent int) int64 {
+	percentCents := int64(percent)
+	return subtotal/100*percentCents + (subtotal%100*percentCents+50)/100
+}
+
+func proposalConcept(folio string, itemCount, discountPercent int) string {
+	concept := fmt.Sprintf("Escanea %s · %d art.", folio, itemCount)
+	if discountPercent > 0 {
+		concept += fmt.Sprintf(" · -%d%%", discountPercent)
+	}
+	return concept
 }
 
 func (s *Service) findProducts(ctx context.Context, installID uuid.UUID, codes []string) (map[string]product, error) {

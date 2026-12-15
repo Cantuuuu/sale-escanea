@@ -4,6 +4,7 @@ const zxingFormats = {
   ean_13: () => ZXing.BarcodeFormat.EAN_13,
   ean_8: () => ZXing.BarcodeFormat.EAN_8,
   upc_a: () => ZXing.BarcodeFormat.UPC_A,
+  qr_code: () => ZXing.BarcodeFormat.QR_CODE,
 };
 
 function isCameraAnswer(event) {
@@ -78,12 +79,11 @@ export async function startScanner(video, { formats, onCode, onProblem }) {
     const Detector = globalThis.BarcodeDetector;
     if (Detector && typeof Detector.getSupportedFormats === "function") {
       const supported = await Detector.getSupportedFormats().catch(() => []);
-      if (supported.includes("ean_13")) {
+      const supportedRequestedFormats = formats.filter((format) => supported.includes(format));
+      if (supported.includes("ean_13") && supportedRequestedFormats.length === formats.length) {
         let detector;
         try {
-          detector = new Detector({
-            formats: formats.filter((format) => supported.includes(format)),
-          });
+          detector = new Detector({ formats: supportedRequestedFormats });
         } catch {
           detector = null;
         }
