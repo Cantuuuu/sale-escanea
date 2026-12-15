@@ -53,8 +53,9 @@ conforme: ## Revisa por red que cumplas el contrato. Necesita make dev corriendo
 e2e: sale puerto ## Paga en un navegador, con el banco simulado
 	cd e2e && pnpm test
 
-capturas: sale puerto ## Toma en docs/capturas/ las pantallas del README. Necesita Docker
-	cd e2e && CAPTURAS=1 pnpm test capturas.spec.ts
+capturas: ## Toma en docs/capturas/ las pantallas del README. Necesita make dev; reemplaza los datos locales del módulo
+	$(COMPOSE) exec -T postgres psql -q -v ON_ERROR_STOP=1 -U modulo -d modulo_$(MODULE_ID) -c "TRUNCATE payments, cart_lines, carts, products, settings, forgotten_payers"
+	cd e2e && CAPTURAS=1 pnpm exec playwright test capturas.spec.ts
 
 audit: ## Vulnerabilidades conocidas en dependencias
 	go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...

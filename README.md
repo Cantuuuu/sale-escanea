@@ -10,11 +10,11 @@ Hasta dónde llega el contrato de SALE, y qué hace el módulo donde no llega: *
 ## Cómo se usa
 
 <p align="center">
-  <img src="docs/capturas/cliente-390.png" width="30%" alt="El cliente arma su carrito: un campo de código de barras, el botón Agregar, el de escanear con la cámara y los productos con su precio y cantidad.">
+  <img src="docs/capturas/cliente-390.png" width="30%" alt="El cliente arma su carrito: código de barras, cámara, tres productos con su cantidad, total guía de $131.50, Seguir y Pasar a caja.">
   &nbsp;
-  <img src="docs/capturas/equipo-390.png" width="30%" alt="La caja arma la cuenta: productos, subtotal y los descuentos de caja Sin descuento, 10% y 15%.">
+  <img src="docs/capturas/equipo-390.png" width="30%" alt="La caja arma la cuenta: dos productos, subtotal de $67.50, descuento de caja del 10% y total guía de $60.75.">
   &nbsp;
-  <img src="docs/capturas/comercio-390.png" width="30%" alt="El catálogo del dueño: formulario de producto, descuentos de caja y lista de productos con precio y existencias.">
+  <img src="docs/capturas/comercio-390.png" width="30%" alt="El panel del dueño en un celular: salida por folio, resumen de autocobro, alta de productos, descuentos de caja, productos y ventas.">
 </p>
 
 ### Quien paga
@@ -33,7 +33,7 @@ Arma su catálogo escaneando: el módulo sugiere nombre y foto con [Open Food Fa
 
 ### En cualquier pantalla
 
-<img src="docs/capturas/comercio-1280.png" width="100%" alt="El catálogo del dueño en una computadora: el formulario y la tabla de productos a lo ancho.">
+<img src="docs/capturas/comercio-1280.png" width="100%" alt="El panel del dueño en una computadora: salida por folio, resumen de autocobro, alta de productos, descuentos de caja, la tabla de productos con existencias y dos ventas pagadas.">
 
 ## Qué guarda
 
