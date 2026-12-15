@@ -105,6 +105,31 @@ test("el dueño bloquea el código al editar y puede cancelar", async ({ page })
   await expect(panel.getByRole("button", { name: "Cancelar", exact: true })).toBeHidden();
 });
 
+test("el cliente puede agregar productos si el almacenamiento está bloqueado", async ({ page }) => {
+  const owner = await page.context().newPage();
+  const panel = await openMerchantScreen(owner, "escanea");
+  await panel.getByLabel("Código de barras").fill(code);
+  await panel.getByLabel("Nombre").fill("Pan de molde");
+  await panel.getByLabel("Precio en pesos").fill("45.50");
+  await panel.getByRole("button", { name: "Guardar producto", exact: true }).click();
+
+  await page.addInitScript(() => {
+    if (location.port === "8782") {
+      Storage.prototype.getItem = () => {
+        throw new DOMException("blocked", "SecurityError");
+      };
+      Storage.prototype.setItem = () => {
+        throw new DOMException("blocked", "SecurityError");
+      };
+    }
+  });
+  const customer = await openCustomerScreen(page, "escanea");
+  await customer.getByLabel("Código de barras").fill(code);
+  await customer.getByRole("button", { name: "Agregar", exact: true }).click();
+  await expect(customer.getByText("Pan de molde", { exact: true })).toBeVisible();
+  await expect(customer.getByRole("button", { name: "Seguir con $45.50" })).toBeEnabled();
+});
+
 test("las pantallas de cliente y comercio caben en todos los anchos", async ({ page }) => {
   const owner = await page.context().newPage();
   await openMerchantScreen(owner, "escanea");

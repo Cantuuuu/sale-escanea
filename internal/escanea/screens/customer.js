@@ -8,9 +8,23 @@ const codeInput = document.querySelector("#code");
 const total = document.querySelector("#total");
 const proposeButton = document.querySelector("#propose");
 
+function getSessionItem(key) {
+  try {
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function setSessionItem(key, value) {
+  try {
+    sessionStorage.setItem(key, value);
+  } catch {}
+}
+
 let cart = [];
 try {
-  const stored = JSON.parse(sessionStorage.getItem(cartKey) ?? "[]");
+  const stored = JSON.parse(getSessionItem(cartKey) ?? "[]");
   if (Array.isArray(stored)) {
     cart = stored.filter(
       (line) =>
@@ -27,7 +41,7 @@ try {
 }
 
 function saveCart() {
-  sessionStorage.setItem(cartKey, JSON.stringify(cart));
+  setSessionItem(cartKey, JSON.stringify(cart));
 }
 
 function renderCart() {
