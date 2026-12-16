@@ -19,5 +19,6 @@ SALE manda un `POST` firmado a `events.path` de la ficha.
 7. `point` dice en qué QR del comercio se cobró (`id` y `name`, como "Mesa 4"). Llega en `payment.paid` y `payment.closed_outside`, salvo en pagos de antes del 15 de diciembre de 2026 que se reintenten; en `payer.forgotten`, no. Si falta, sigue sin él. Guarda el `id` para agrupar: el nombre lo puede cambiar el comercio.
 
 8. Después de `payment.closed_outside` no llega `payment.paid` de ese `payment_id`: si el cliente también lo paga por CoDi, SALE le avisa al comercio que lo devuelva.
+   `payment.closed_outside` puede llegar cuando el cobro todavía se podía pagar en el banco del cliente; si después lo paga, no llega nada más.
 
 Que tu pantalla vea a alguien irse a pagar no significa que pagó. Lo único que lo prueba es `payment.paid`.
